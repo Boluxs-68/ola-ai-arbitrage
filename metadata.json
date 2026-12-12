@@ -1,0 +1,6 @@
+{
+  "name": "Boluxs Flash AI Arbitrage",
+  "description": "Non-custodial, execution-focused AI flash-loan arbitrage platform with multi-provider liquidity routing, real-time MEV protection, and parallel strategy engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

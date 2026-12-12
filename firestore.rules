@@ -1,0 +1,479 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Security Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 0
+        && request.auth.token.email.size() <= 128
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() > 0
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Verified Admin Gate:
+    // Checks verified email against primary platform administrator or /admins/{uid} registry.
+    // Never trusts unverified emails or wildcard "*admin*" substring matches.
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'boluxscryptoworld@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ==========================================================
+    // VALIDATION BLUEPRINTS
+    // ==========================================================
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'id', 'username', 'email', 'walletAddress', 'role', 'status'
+        ])
+        && data.keys().hasOnly([
+          'id', 'username', 'email', 'walletAddress', 'role', 'status',
+          'kycStatus', 'registeredAt', 'createdAt', 'updatedAt', 'lastActiveAt',
+          'totalVolumeUsd', 'totalNetProfitUsd', 'totalProfitUsd',
+          'totalAdminFeesGeneratedUsd', 'executionCount',
+          'successfulTrades', 'revertedTrades', 'gasMode'
+        ])
+        && isValidId(data.id)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 128
+        && data.walletAddress is string && data.walletAddress.size() <= 64
+        && data.role in ['Trader', 'Pro', 'Quant', 'Admin']
+        && data.status in ['ACTIVE', 'PENDING', 'SUSPENDED', 'SOFT_DELETED']
+        && (!('kycStatus' in data) || data.kycStatus in ['NOT_REQUIRED', 'VERIFIED', 'TIER_2_INSTITUTIONAL'])
+        && (!('registeredAt' in data) || data.registeredAt is number)
+        && (!('createdAt' in data) || data.createdAt is number)
+        && (!('updatedAt' in data) || data.updatedAt is number)
+        && (!('lastActiveAt' in data) || data.lastActiveAt is number)
+        && (!('totalVolumeUsd' in data) || (data.totalVolumeUsd is number && data.totalVolumeUsd >= 0))
+        && (!('totalNetProfitUsd' in data) || data.totalNetProfitUsd is number)
+        && (!('totalProfitUsd' in data) || data.totalProfitUsd is number)
+        && (!('totalAdminFeesGeneratedUsd' in data) || (data.totalAdminFeesGeneratedUsd is number && data.totalAdminFeesGeneratedUsd >= 0))
+        && (!('executionCount' in data) || (data.executionCount is number && data.executionCount >= 0))
+        && (!('successfulTrades' in data) || (data.successfulTrades is number && data.successfulTrades >= 0))
+        && (!('revertedTrades' in data) || (data.revertedTrades is number && data.revertedTrades >= 0))
+        && (!('gasMode' in data) || data.gasMode in ['eco', 'standard', 'turbo', 'custom']);
+    }
+
+    function isValidSelfUserCreate(data) {
+      return isValidUser(data)
+        && data.id == request.auth.uid
+        && data.role in ['Trader', 'Pro', 'Quant']
+        && data.status == 'PENDING'
+        && (!('kycStatus' in data) || data.kycStatus == 'NOT_REQUIRED')
+        && (!('totalVolumeUsd' in data) || data.totalVolumeUsd == 0)
+        && (!('totalNetProfitUsd' in data) || data.totalNetProfitUsd == 0)
+        && (!('totalProfitUsd' in data) || data.totalProfitUsd == 0)
+        && (!('totalAdminFeesGeneratedUsd' in data) || data.totalAdminFeesGeneratedUsd == 0)
+        && (!('executionCount' in data) || data.executionCount == 0);
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['id', 'email', 'grantedAt', 'role'])
+        && data.keys().hasOnly(['id', 'email', 'grantedAt', 'role'])
+        && isValidId(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 128
+        && data.grantedAt is number && data.grantedAt > 0
+        && data.role == 'Admin';
+    }
+
+    function isValidExecution(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'txHash', 'networkId',
+          'loanAmountUsd', 'netProfitUsd', 'status', 'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'txHash', 'networkId', 'strategyType', 'complexityTier',
+          'loanToken', 'loanAmountUsd', 'provider', 'routeSummary',
+          'grossProfitUsd', 'loanFeeUsd', 'dexFeesUsd', 'gasCostUsd',
+          'gasSavedUsd', 'profitPercent', 'netProfitUsd', 'userPayoutUsd',
+          'adminFeeUsd', 'status', 'blockNumber', 'executionLatencyMs',
+          'relayUsed', 'gasUsed', 'effectiveGasPriceGwei',
+          'isSimultaneousBatch', 'batchGroupId', 'chainsInBatch',
+          'syndicatedProviders', 'stealthShield', 'timestamp'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.txHash is string && data.txHash.size() > 0 && data.txHash.size() <= 128
+        && data.networkId is string && data.networkId.size() > 0 && data.networkId.size() <= 32
+        && data.loanAmountUsd is number && data.loanAmountUsd >= 0
+        && data.netProfitUsd is number
+        && data.status in ['SUCCESS', 'REVERTED_SAFE', 'FAILED', 'PENDING']
+        && data.timestamp is number && data.timestamp > 0
+        && (!('strategyType' in data) || (data.strategyType is string && data.strategyType.size() <= 64))
+        && (!('complexityTier' in data) || data.complexityTier in ['SIMPLE', 'TRIANGULAR', 'ADVANCED'])
+        && (!('loanToken' in data) || (data.loanToken is string && data.loanToken.size() <= 32))
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 64))
+        && (!('routeSummary' in data) || (data.routeSummary is string && data.routeSummary.size() <= 256))
+        && (!('grossProfitUsd' in data) || data.grossProfitUsd is number)
+        && (!('loanFeeUsd' in data) || (data.loanFeeUsd is number && data.loanFeeUsd >= 0))
+        && (!('dexFeesUsd' in data) || (data.dexFeesUsd is number && data.dexFeesUsd >= 0))
+        && (!('gasCostUsd' in data) || (data.gasCostUsd is number && data.gasCostUsd >= 0))
+        && (!('gasSavedUsd' in data) || (data.gasSavedUsd is number && data.gasSavedUsd >= 0))
+        && (!('profitPercent' in data) || data.profitPercent is number)
+        && (!('userPayoutUsd' in data) || data.userPayoutUsd is number)
+        && (!('adminFeeUsd' in data) || (data.adminFeeUsd is number && data.adminFeeUsd >= 0))
+        && (!('blockNumber' in data) || (data.blockNumber is number && data.blockNumber >= 0))
+        && (!('executionLatencyMs' in data) || (data.executionLatencyMs is number && data.executionLatencyMs >= 0))
+        && (!('relayUsed' in data) || (data.relayUsed is string && data.relayUsed.size() <= 256))
+        && (!('gasUsed' in data) || (data.gasUsed is number && data.gasUsed >= 0))
+        && (!('effectiveGasPriceGwei' in data) || (data.effectiveGasPriceGwei is number && data.effectiveGasPriceGwei >= 0))
+        && (!('isSimultaneousBatch' in data) || data.isSimultaneousBatch is bool)
+        && (!('batchGroupId' in data) || (data.batchGroupId is string && data.batchGroupId.size() <= 64))
+        && (!('chainsInBatch' in data) || (data.chainsInBatch is list && data.chainsInBatch.size() <= 16 && (data.chainsInBatch.size() == 0 || data.chainsInBatch[0] is string)))
+        && (!('syndicatedProviders' in data) || (data.syndicatedProviders is list && data.syndicatedProviders.size() <= 8 && (data.syndicatedProviders.size() == 0 || data.syndicatedProviders[0] is string)))
+        && (!('stealthShield' in data) || data.stealthShield is map);
+    }
+
+    function isValidAutonomousDecision(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'timestamp', 'action',
+          'confidenceScore', 'rationale', 'executed'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'timestamp', 'opportunityId', 'tokenPair',
+          'action', 'confidenceScore', 'projectedProfitUsd',
+          'gasSavingsUsd', 'rationale', 'executed', 'txHash'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.timestamp is number && data.timestamp > 0
+        && data.action in ['EXECUTE', 'SKIP_SLIPPAGE', 'SKIP_GAS_SPIKE', 'SKIP_MEV_RISK', 'OPTIMIZE_ROUTE']
+        && data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100
+        && data.rationale is string && data.rationale.size() > 0 && data.rationale.size() <= 512
+        && data.executed is bool
+        && (!('opportunityId' in data) || (data.opportunityId is string && data.opportunityId.size() <= 128))
+        && (!('tokenPair' in data) || (data.tokenPair is string && data.tokenPair.size() <= 128))
+        && (!('projectedProfitUsd' in data) || data.projectedProfitUsd is number)
+        && (!('gasSavingsUsd' in data) || (data.gasSavingsUsd is number && data.gasSavingsUsd >= 0))
+        && (!('txHash' in data) || (data.txHash is string && data.txHash.size() <= 128));
+    }
+
+    function isValidCloudTrading(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'status', 'isActivated', 'autoTradeEnabled', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'status', 'isActivated', 'autoTradeEnabled',
+          'autoGasReserveUsd', 'totalTradesExecuted', 'totalNetProfitUsd', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.status in ['IDLE_AWAITING_FIRST_GAS', 'ACTIVATED_RUNNING_PERPETUAL', 'PAUSED_EMERGENCY']
+        && data.isActivated is bool
+        && data.autoTradeEnabled is bool
+        && data.updatedAt is number && data.updatedAt > 0
+        && (!('autoGasReserveUsd' in data) || (data.autoGasReserveUsd is number && data.autoGasReserveUsd >= 0))
+        && (!('totalTradesExecuted' in data) || (data.totalTradesExecuted is number && data.totalTradesExecuted >= 0))
+        && (!('totalNetProfitUsd' in data) || data.totalNetProfitUsd is number);
+    }
+
+    function isValidAdminBudgetAlert(data) {
+      return data.keys().hasAll([
+          'id', 'type', 'severity', 'title', 'message',
+          'spendUsd', 'dailyLimitUsd', 'utilizationPct', 'thresholdPct',
+          'acknowledged', 'sourceFunction', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'severity', 'title', 'message',
+          'spendUsd', 'dailyLimitUsd', 'utilizationPct', 'thresholdPct',
+          'acknowledged', 'acknowledgedAt', 'acknowledgedBy',
+          'projectId', 'sourceFunction', 'dateKey', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.type in ['BUDGET_THRESHOLD_EXCEEDED']
+        && data.severity in ['warning', 'critical']
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 128
+        && data.message is string && data.message.size() > 0 && data.message.size() <= 512
+        && data.spendUsd is number && data.spendUsd >= 0
+        && data.dailyLimitUsd is number && data.dailyLimitUsd > 0
+        && data.utilizationPct is number && data.utilizationPct >= 0
+        && data.thresholdPct is number && data.thresholdPct > 0 && data.thresholdPct <= 100
+        && data.acknowledged is bool
+        && data.sourceFunction is string && data.sourceFunction.size() > 0 && data.sourceFunction.size() <= 128
+        && data.createdAt is number && data.createdAt > 0
+        && (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128))
+        && (!('dateKey' in data) || (data.dateKey is string && data.dateKey.size() <= 32))
+        && (!('acknowledgedAt' in data) || data.acknowledgedAt is number)
+        && (!('acknowledgedBy' in data) || (data.acknowledgedBy is string && data.acknowledgedBy.size() <= 128));
+    }
+
+    function isValidBudgetTelemetry(data) {
+      return data.keys().hasAll([
+          'id', 'projectId', 'dailyLimitUsd', 'dailySpendUsd',
+          'utilizationPct', 'thresholdPct', 'exceeded80Pct', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'projectId', 'dateKey', 'dailyLimitUsd', 'dailySpendUsd',
+          'utilizationPct', 'thresholdPct', 'exceeded80Pct',
+          'cloudFunctionName', 'scheduleExpression', 'pubsubTopic',
+          'breakdown', 'updatedBy', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.projectId is string && data.projectId.size() > 0 && data.projectId.size() <= 128
+        && data.dailyLimitUsd is number && data.dailyLimitUsd > 0
+        && data.dailySpendUsd is number && data.dailySpendUsd >= 0
+        && data.utilizationPct is number && data.utilizationPct >= 0
+        && data.thresholdPct is number && data.thresholdPct > 0 && data.thresholdPct <= 100
+        && data.exceeded80Pct is bool
+        && data.updatedAt is number && data.updatedAt > 0
+        && (!('dateKey' in data) || (data.dateKey is string && data.dateKey.size() <= 32))
+        && (!('cloudFunctionName' in data) || (data.cloudFunctionName is string && data.cloudFunctionName.size() <= 128))
+        && (!('scheduleExpression' in data) || (data.scheduleExpression is string && data.scheduleExpression.size() <= 64))
+        && (!('pubsubTopic' in data) || (data.pubsubTopic is string && data.pubsubTopic.size() <= 128))
+        && (!('breakdown' in data) || data.breakdown is map)
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    function isValidDeploymentAudit(data) {
+      return data.keys().hasAll([
+          'id', 'contractVersion', 'networkId', 'auditorUid',
+          'rulesVerified', 'passedChecks', 'totalChecks', 'proofHash', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'contractVersion', 'networkId', 'auditorUid', 'auditorEmail',
+          'rulesVerified', 'passedChecks', 'totalChecks', 'proofHash', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.contractVersion is string && data.contractVersion.size() > 0 && data.contractVersion.size() <= 64
+        && data.networkId is string && data.networkId.size() > 0 && data.networkId.size() <= 32
+        && isValidId(data.auditorUid)
+        && (!('auditorEmail' in data) || (data.auditorEmail is string && data.auditorEmail.size() <= 128))
+        && data.rulesVerified is bool
+        && data.passedChecks is number && data.passedChecks >= 0
+        && data.totalChecks is number && data.totalChecks > 0
+        && data.proofHash is string && data.proofHash.size() > 0 && data.proofHash.size() <= 128
+        && data.createdAt is number && data.createdAt > 0;
+    }
+
+    // ==========================================================
+    // USERS COLLECTION (PII Isolated & RBAC Hardened)
+    // ==========================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.id == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(userId)
+        && incoming().id == userId
+        && (
+          (isAdmin() && isValidUser(incoming())) ||
+          isValidSelfUserCreate(incoming())
+        );
+
+      allow update: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().id == existing().id
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId
+            && existing().status != 'SOFT_DELETED'
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'walletAddress', 'gasMode', 'updatedAt', 'lastActiveAt',
+              'totalVolumeUsd', 'totalNetProfitUsd', 'totalProfitUsd',
+              'totalAdminFeesGeneratedUsd', 'executionCount',
+              'successfulTrades', 'revertedTrades'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ==========================================================
+    // ADMINS COLLECTION (Zero Self-Promotion)
+    // ==========================================================
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (
+        isAdmin() || (isVerifiedEmail() && request.auth.uid == adminId)
+      );
+      allow list: if isAdmin();
+
+      allow create, update: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdmin(incoming())
+        && incoming().id == adminId;
+
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
+    }
+
+    // ==========================================================
+    // TRADE EXECUTIONS COLLECTION (Owner & Admin Scoped, Append-Only)
+    // ==========================================================
+    match /executions/{executionId} {
+      allow get: if isValidId(executionId) && (
+        isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.userId == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(executionId)
+        && isValidExecution(incoming())
+        && incoming().id == executionId
+        && (isAdmin() || incoming().userId == request.auth.uid);
+
+      allow update: if isAdmin()
+        && isValidId(executionId)
+        && isValidExecution(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().txHash == existing().txHash
+        && incoming().timestamp == existing().timestamp;
+
+      allow delete: if isValidId(executionId) && isAdmin();
+    }
+
+    // ==========================================================
+    // SYSTEM TEST CONNECTION (Exact Path Only)
+    // ==========================================================
+    match /test/{testId} {
+      allow get: if testId == 'connection';
+    }
+
+    // ==========================================================
+    // AUTONOMOUS DECISIONS COLLECTION (Owner & Admin Scoped)
+    // ==========================================================
+    match /autonomous_decisions/{decisionId} {
+      allow get: if isValidId(decisionId) && (
+        isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.userId == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(decisionId)
+        && isValidAutonomousDecision(incoming())
+        && incoming().id == decisionId
+        && (isAdmin() || incoming().userId == request.auth.uid);
+
+      allow update: if isAdmin()
+        && isValidId(decisionId)
+        && isValidAutonomousDecision(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId;
+
+      allow delete: if isValidId(decisionId) && isAdmin();
+    }
+
+    // ==========================================================
+    // GOOGLE CLOUD PERPETUAL TRADING TELEMETRY (No Anonymous Access)
+    // ==========================================================
+    match /cloud_trading/{docId} {
+      allow get: if isValidId(docId) && (
+        isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.userId == request.auth.uid
+      );
+
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && isValidCloudTrading(incoming())
+        && incoming().id == docId;
+
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && isValidCloudTrading(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId;
+
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // ==========================================================
+    // GCP BUDGET TELEMETRY & ADMIN ALERTS (Admin Only)
+    // ==========================================================
+    match /admin_alerts/{alertId} {
+      allow get: if isValidId(alertId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(alertId)
+        && isValidAdminBudgetAlert(incoming())
+        && incoming().id == alertId;
+      allow update: if isAdmin()
+        && isValidId(alertId)
+        && isValidAdminBudgetAlert(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'acknowledged', 'acknowledgedAt', 'acknowledgedBy',
+          'severity', 'utilizationPct', 'spendUsd'
+        ]);
+      allow delete: if isValidId(alertId) && isAdmin();
+    }
+
+    match /budget_telemetry/{docId} {
+      allow get: if isValidId(docId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(docId)
+        && isValidBudgetTelemetry(incoming())
+        && incoming().id == docId;
+      allow update: if isAdmin()
+        && isValidId(docId)
+        && isValidBudgetTelemetry(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'dailyLimitUsd', 'dailySpendUsd', 'utilizationPct', 'thresholdPct',
+          'exceeded80Pct', 'breakdown', 'cloudFunctionName', 'scheduleExpression',
+          'pubsubTopic', 'updatedBy', 'updatedAt', 'dateKey'
+        ]);
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // ==========================================================
+    // DEPLOYMENT AUDITS COLLECTION (Admin Only, Immutable Ledger)
+    // ==========================================================
+    match /deployment_audits/{auditId} {
+      allow get: if isValidId(auditId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(auditId)
+        && isValidDeploymentAudit(incoming())
+        && incoming().id == auditId
+        && incoming().auditorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

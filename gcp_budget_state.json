@@ -1,0 +1,22 @@
+{
+  "projectId": "argon-respect-rq6d2",
+  "firestoreDatabaseId": "ai-studio-aetherflashaiarb-ff61e349-161a-4fe7-b6b8-561ac4345dec",
+  "dateKey": "2026-12-11",
+  "dailyLimitUsd": 150,
+  "dailySpendUsd": 50.54,
+  "utilizationPct": 33.69,
+  "thresholdPct": 80,
+  "exceeded80Pct": false,
+  "cloudFunctionName": "monitorGcpDailyBudget",
+  "scheduleExpression": "every 15 minutes",
+  "pubsubTopic": "gcp-billing-budget-alerts",
+  "lastCheckedAt": 1796978749475,
+  "breakdown": {
+    "cloudRunUsd": 26.31,
+    "firestoreUsd": 12.88,
+    "geminiAiUsd": 6.2,
+    "networkEgressUsd": 5.15
+  },
+  "simulatedSpikeExtraUsd": 0,
+  "alerts": []
+}

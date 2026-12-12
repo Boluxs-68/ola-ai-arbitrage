@@ -1,0 +1,285 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    /* Balanced Mid-Dark Glowing Cyber-Slate Palette (Not too dark, not too light) */
+    --bg-main: #152033;
+    --bg-surface: #1b2942;
+    --bg-surface-subtle: #21324f;
+    --bg-surface-hover: #273b5c;
+    --bg-surface-active: #2d4469;
+    --border-main: #2e476e;
+    --border-subtle: #253a5b;
+    --border-bright: #38bdf8;
+    --accent-primary: #38bdf8;
+    --accent-sky: #0ea5e9;
+    --accent-blue-deep: #0284c7;
+    --accent-green: #10b981;
+    --accent-red: #f43f5e;
+    --accent-amber: #f59e0b;
+    --text-main: #f0f7ff;
+    --text-muted: #b0c6e0;
+    --text-subtle: #84a0c2;
+  }
+
+  body {
+    background-color: #152033;
+    background-image:
+      radial-gradient(circle at 15% 10%, rgba(14, 165, 233, 0.16) 0%, transparent 42%),
+      radial-gradient(circle at 85% 15%, rgba(16, 185, 129, 0.13) 0%, transparent 40%),
+      radial-gradient(circle at 50% 85%, rgba(56, 189, 248, 0.11) 0%, transparent 48%),
+      linear-gradient(180deg, #162236 0%, #141e30 50%, #162338 100%);
+    background-attachment: fixed;
+    color: #f0f7ff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    letter-spacing: -0.01em;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  /* Monospace Data & Precision Code styling */
+  .font-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  }
+}
+
+/* Luminous Twilight Technical Grid Backdrop */
+.tech-grid-bg {
+  background-color: #152033;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.14), transparent 45%),
+    radial-gradient(circle at 80% 30%, rgba(16, 185, 129, 0.11), transparent 45%),
+    linear-gradient(to right, rgba(56, 189, 248, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.07) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+}
+
+/* Technical Data Grid row hover in Mid-Dark Glowing Slate theme */
+.data-grid-row {
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+  transition: all 0.15s ease;
+}
+
+.data-grid-row:hover {
+  background-color: rgba(56, 189, 248, 0.11);
+  box-shadow: inset 0 0 14px rgba(56, 189, 248, 0.08);
+}
+
+/* Luminous Glowing Execution CTA Button */
+.btn-execute {
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 55%, #059669 100%);
+  color: #ffffff;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  box-shadow: 0 0 16px rgba(14, 165, 233, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: all 0.18s ease;
+  cursor: pointer;
+}
+
+.btn-execute:hover:not(:disabled) {
+  background: linear-gradient(135deg, #0ea5e9 0%, #38bdf8 55%, #10b981 100%);
+  border-color: rgba(186, 230, 253, 0.75);
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.55), 0 0 10px rgba(16, 185, 129, 0.35);
+  transform: translateY(-0.5px);
+}
+
+.btn-execute:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Glowing Status Chips */
+.status-chip-optimal {
+  background-color: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.18);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+.status-chip-info {
+  background-color: rgba(14, 165, 233, 0.16);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  box-shadow: 0 0 12px rgba(14, 165, 233, 0.18);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+.status-chip-warn {
+  background-color: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.16);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+.status-chip-alert,
+.status-chip-error {
+  background-color: rgba(244, 63, 94, 0.18);
+  color: #fb7185;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.2);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+/* ============================================================================
+   UNIFIED MID-DARK GLOWING CYBER-SLATE THEME HARMONIZATION
+   Transforms both overly light (#ffffff / #edf4fc) and overly pitch-black
+   (#09090b / #0f0f11) surfaces into a balanced, glowing twilight slate palette
+   ============================================================================ */
+
+/* 1. Main & Section Backdrops -> Balanced Twilight Slate (#152033) */
+[class*="bg-[#edf4fc]"],
+[class*="bg-[#f8fbfe]"],
+[class*="bg-[#09090b]"] {
+  background-color: #152033 !important;
+}
+
+/* 2. Primary Elevated Cards & Modals -> Glowing Slate-Sapphire (#1b2942) */
+[class*="bg-[#ffffff]"],
+.bg-white,
+[class*="bg-[#0f0f11]"],
+[class*="bg-[#0c0c0e]"] {
+  background-color: #1b2942 !important;
+  box-shadow: 0 4px 22px -4px rgba(8, 145, 178, 0.18), 0 0 14px rgba(56, 189, 248, 0.07), inset 0 1px 0 rgba(125, 211, 252, 0.12);
+}
+
+/* 3. Secondary / Sub-Panel / Input / Header Surfaces -> Mid-Tone Glowing Slate (#21324f) */
+[class*="bg-[#f4f8fd]"],
+[class*="bg-[#f0f7fe]"],
+[class*="bg-[#f0f6fc]"],
+[class*="bg-[#e8f2fc]"],
+[class*="bg-[#e4effa]"],
+[class*="bg-[#eef6fc]"],
+[class*="bg-[#121215]"],
+[class*="bg-[#121214]"],
+[class*="bg-[#141416]"],
+[class*="bg-[#141418]"],
+[class*="bg-[#16161a]"],
+[class*="bg-[#18181c]"],
+[class*="bg-[#1a1a1e]"] {
+  background-color: #21324f !important;
+}
+
+/* 4. Soft Tinted Callout Surfaces -> Translucent Glowing Tints */
+[class*="bg-[#ecfdf5]"] {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+}
+[class*="bg-[#fef3c7]"],
+[class*="bg-[#fffbeb]"] {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+[class*="bg-[#f0f9ff]"] {
+  background-color: rgba(14, 165, 233, 0.16) !important;
+}
+[class*="bg-[#fef2f2]"] {
+  background-color: rgba(244, 63, 94, 0.16) !important;
+}
+
+/* 5. Borders -> Luminous Cyan-Slate Glow Borders */
+[class*="border-[#cde0f3]"],
+[class*="border-[#e1edf9]"],
+[class*="border-[#dbe9f7]"],
+[class*="border-[#cbd5e1]"],
+[class*="border-[#222224]"],
+[class*="border-[#1e1e22]"],
+[class*="border-[#1c1c20]"],
+[class*="border-[#202024]"],
+[class*="border-[#2a2a2e]"],
+[class*="border-[#2a2a30]"],
+[class*="border-[#2e2e34]"],
+[class*="border-[#333338]"] {
+  border-color: rgba(56, 189, 248, 0.26) !important;
+}
+
+[class*="divide-[#e1edf9]"] > :not([hidden]) ~ :not([hidden]),
+[class*="divide-[#cde0f3]"] > :not([hidden]) ~ :not([hidden]),
+[class*="divide-[#222224]"] > :not([hidden]) ~ :not([hidden]),
+[class*="divide-[#1e1e22]"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(56, 189, 248, 0.18) !important;
+}
+
+/* 6. Typography -> Crisp Ice-White & Luminous Silver-Blue */
+[class*="text-[#0c2340]"],
+[class*="text-[#1e293b]"],
+[class*="text-[#334155]"],
+[class*="text-[#334e68]"],
+[class*="text-[#e0e0e0]"] {
+  color: #f0f7ff !important;
+}
+
+[class*="text-[#486581]"],
+[class*="text-[#a0a0a0]"] {
+  color: #b4cae4 !important;
+}
+
+[class*="text-[#627d98]"],
+[class*="text-[#829ab1]"],
+[class*="text-[#808080]"],
+[class*="text-[#55555c]"] {
+  color: #87a3c4 !important;
+}
+
+/* 7. Luminous Accent Text Upgrades (Bright & Readable on Mid-Dark Glowing Slate) */
+[class*="text-[#0284c7]"],
+[class*="text-[#0369a1]"] {
+  color: #38bdf8 !important;
+  text-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+}
+
+[class*="text-[#047857]"],
+[class*="text-[#059669]"],
+[class*="text-[#065f46]"] {
+  color: #34d399 !important;
+  text-shadow: 0 0 10px rgba(16, 185, 129, 0.25);
+}
+
+[class*="text-[#b45309]"],
+[class*="text-[#d97706]"],
+[class*="text-[#78350f]"],
+[class*="text-[#92400e]"] {
+  color: #fbbf24 !important;
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.22);
+}
+
+[class*="text-[#dc2626]"],
+[class*="text-[#b91c1c]"],
+[class*="text-[#991b1b]"],
+[class*="text-[#7f1d1d]"] {
+  color: #fb7185 !important;
+}
+
+/* Form Controls & Dropdown Options */
+select option {
+  background-color: #1b2942;
+  color: #f0f7ff;
+}
+
+input::placeholder {
+  color: #6e8bad !important;
+}
+
+/* Custom Scrollbar for Glowing Slate Theme */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #152033;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2d466e;
+  border-radius: 3px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #38bdf8;
+}

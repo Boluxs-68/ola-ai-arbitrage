@@ -1,0 +1,26 @@
+runConfig:
+  cpu: 1
+  memoryMiB: 1024
+  concurrency: 80
+  minInstances: 1
+  maxInstances: 10
+
+env:
+  - variable: NODE_ENV
+    value: production
+  - variable: GCP_PROJECT_ID
+    value: argon-respect-rq6d2
+  - variable: GCP_REGION
+    value: europe-west2
+  - variable: FIRESTORE_DATABASE_ID
+    value: ai-studio-aetherflashaiarb-ff61e349-161a-4fe7-b6b8-561ac4345dec
+  - variable: STATE_DIR
+    value: /tmp/aetherflash-state
+  - variable: GCP_DAILY_BUDGET_LIMIT_USD
+    value: "150"
+  - variable: GCP_BUDGET_ALERT_THRESHOLD_PCT
+    value: "80"
+  - variable: API_RATE_LIMIT_MAX
+    value: "240"
+  - variable: GEMINI_API_KEY
+    secret: GEMINI_API_KEY

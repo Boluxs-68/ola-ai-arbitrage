@@ -1,0 +1,26 @@
+# Ignore local dependencies, secrets, build outputs, and agent artifacts during gcloud builds submit
+.git/
+.gitignore
+.github/
+.vscode/
+.idea/
+.aistudio/
+skills/
+
+node_modules/
+dist/
+functions/node_modules/
+functions/lib/
+
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.crt
+*.log
+*.tmp
+cloud_daemon_state.json
+gcp_budget_state.json
+coverage/

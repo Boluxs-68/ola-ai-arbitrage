@@ -1,0 +1,61 @@
+# ==============================================================================
+# .dockerignore for Google Cloud Run (React / Vite + Node.js)
+# Keeps the Docker build context minimal, fast, and prevents secret leakage
+# ==============================================================================
+
+# Dependencies and build outputs
+node_modules
+dist
+.cache
+.npm
+
+# Version control and local editor configurations
+.git
+.gitignore
+.gitattributes
+.github
+.vscode
+.idea
+*.sublime-project
+*.sublime-workspace
+.DS_Store
+Thumbs.db
+
+# Environment files and credentials (secrets must NEVER be in Docker images)
+.env
+.env.local
+.env.development
+.env.test
+.env.production
+.env.*.local
+*.pem
+*.key
+*.cert
+*.crt
+id_rsa*
+*.pfx
+
+# Allow .env.example for fallback configuration schemas
+!.env.example
+
+# Logs and debug output
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Testing & Coverage
+coverage
+.nyc_output
+*.test.ts
+*.test.tsx
+*.spec.ts
+*.spec.tsx
+__tests__
+
+# AI Studio and local development artifacts
+.aistudio
+skills
+*.tmp
+*.swp

@@ -1,0 +1,213 @@
+{
+  "entities": {
+    "User": {
+      "title": "Platform User",
+      "description": "User profile with strict role-based access control and account lifecycle state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "walletAddress": { "type": "string", "maxLength": 64 },
+        "role": { "type": "string", "enum": ["Trader", "Pro", "Quant", "Admin"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING", "SUSPENDED", "SOFT_DELETED"] },
+        "kycStatus": { "type": "string", "enum": ["NOT_REQUIRED", "VERIFIED", "TIER_2_INSTITUTIONAL"] },
+        "registeredAt": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "lastActiveAt": { "type": "number" },
+        "totalVolumeUsd": { "type": "number" },
+        "totalNetProfitUsd": { "type": "number" },
+        "totalProfitUsd": { "type": "number" },
+        "totalAdminFeesGeneratedUsd": { "type": "number" },
+        "executionCount": { "type": "number" },
+        "successfulTrades": { "type": "number" },
+        "revertedTrades": { "type": "number" },
+        "gasMode": { "type": "string", "enum": ["eco", "standard", "turbo", "custom"] }
+      },
+      "required": ["id", "username", "email", "walletAddress", "role", "status"]
+    },
+    "Admin": {
+      "title": "Platform Admin Record",
+      "description": "Zero-trust admin registry verified strictly by existing admins or primary verified owner email",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "grantedAt": { "type": "number" },
+        "role": { "type": "string", "enum": ["Admin"] }
+      },
+      "required": ["id", "email", "grantedAt", "role"]
+    },
+    "TradeExecution": {
+      "title": "Trade Execution Record",
+      "description": "Immutable atomic arbitrage execution audit ledger with profit split and stealth relay telemetry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txHash": { "type": "string", "maxLength": 128 },
+        "networkId": { "type": "string", "maxLength": 32 },
+        "loanToken": { "type": "string", "maxLength": 32 },
+        "provider": { "type": "string", "maxLength": 64 },
+        "routeSummary": { "type": "string", "maxLength": 256 },
+        "strategyType": { "type": "string", "maxLength": 64 },
+        "complexityTier": { "type": "string", "enum": ["SIMPLE", "TRIANGULAR", "ADVANCED"] },
+        "loanAmountUsd": { "type": "number" },
+        "loanFeeUsd": { "type": "number" },
+        "dexFeesUsd": { "type": "number" },
+        "grossProfitUsd": { "type": "number" },
+        "gasCostUsd": { "type": "number" },
+        "gasSavedUsd": { "type": "number" },
+        "profitPercent": { "type": "number" },
+        "netProfitUsd": { "type": "number" },
+        "userPayoutUsd": { "type": "number" },
+        "adminFeeUsd": { "type": "number" },
+        "blockNumber": { "type": "number" },
+        "executionLatencyMs": { "type": "number" },
+        "relayUsed": { "type": "string", "maxLength": 256 },
+        "gasUsed": { "type": "number" },
+        "effectiveGasPriceGwei": { "type": "number" },
+        "isSimultaneousBatch": { "type": "boolean" },
+        "batchGroupId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["SUCCESS", "REVERTED_SAFE", "FAILED", "PENDING"] },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "userId", "txHash", "networkId", "loanAmountUsd", "netProfitUsd", "status", "timestamp"]
+    },
+    "AutonomousDecision": {
+      "title": "Autonomous Decision Event",
+      "description": "Immutable AI decision telemetry bound to authenticated user ownership",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "number" },
+        "opportunityId": { "type": "string", "maxLength": 128 },
+        "tokenPair": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["EXECUTE", "SKIP_SLIPPAGE", "SKIP_GAS_SPIKE", "SKIP_MEV_RISK", "OPTIMIZE_ROUTE"] },
+        "confidenceScore": { "type": "number" },
+        "projectedProfitUsd": { "type": "number" },
+        "gasSavingsUsd": { "type": "number" },
+        "rationale": { "type": "string", "maxLength": 512 },
+        "executed": { "type": "boolean" },
+        "txHash": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "userId", "timestamp", "action", "confidenceScore", "rationale", "executed"]
+    },
+    "CloudTradingState": {
+      "title": "Cloud Perpetual Trading State",
+      "description": "Admin-governed autonomous cloud execution state snapshot",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["IDLE_AWAITING_FIRST_GAS", "ACTIVATED_RUNNING_PERPETUAL", "PAUSED_EMERGENCY"] },
+        "isActivated": { "type": "boolean" },
+        "autoTradeEnabled": { "type": "boolean" },
+        "autoGasReserveUsd": { "type": "number" },
+        "totalTradesExecuted": { "type": "number" },
+        "totalNetProfitUsd": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "status", "isActivated", "autoTradeEnabled", "updatedAt"]
+    },
+    "AdminBudgetAlert": {
+      "title": "Admin GCP Budget Alert",
+      "description": "Real-time notification emitted by Firebase Cloud Functions when daily GCP project spend exceeds threshold",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["BUDGET_THRESHOLD_EXCEEDED"] },
+        "severity": { "type": "string", "enum": ["warning", "critical"] },
+        "title": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 512 },
+        "spendUsd": { "type": "number" },
+        "dailyLimitUsd": { "type": "number" },
+        "utilizationPct": { "type": "number" },
+        "thresholdPct": { "type": "number" },
+        "acknowledged": { "type": "boolean" },
+        "acknowledgedAt": { "type": "number" },
+        "acknowledgedBy": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "sourceFunction": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "type", "severity", "title", "message", "spendUsd", "dailyLimitUsd", "utilizationPct", "thresholdPct", "acknowledged", "sourceFunction", "createdAt"]
+    },
+    "BudgetTelemetry": {
+      "title": "GCP Daily Budget Telemetry",
+      "description": "Daily Google Cloud project spend consumption metrics and threshold configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "maxLength": 32 },
+        "dailyLimitUsd": { "type": "number" },
+        "dailySpendUsd": { "type": "number" },
+        "utilizationPct": { "type": "number" },
+        "thresholdPct": { "type": "number" },
+        "exceeded80Pct": { "type": "boolean" },
+        "cloudFunctionName": { "type": "string", "maxLength": 128 },
+        "scheduleExpression": { "type": "string", "maxLength": 64 },
+        "pubsubTopic": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "projectId", "dailyLimitUsd", "dailySpendUsd", "utilizationPct", "thresholdPct", "exceeded80Pct", "updatedAt"]
+    },
+    "DeploymentAuditRecord": {
+      "title": "Smart Contract & Infrastructure Deployment Audit",
+      "description": "Immutable admin-signed pre-deployment security audit and invariant proof record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contractVersion": { "type": "string", "maxLength": 64 },
+        "networkId": { "type": "string", "maxLength": 32 },
+        "auditorUid": { "type": "string", "maxLength": 128 },
+        "auditorEmail": { "type": "string", "maxLength": 128 },
+        "rulesVerified": { "type": "boolean" },
+        "passedChecks": { "type": "number" },
+        "totalChecks": { "type": "number" },
+        "proofHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "contractVersion", "networkId", "auditorUid", "rulesVerified", "passedChecks", "totalChecks", "proofHash", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User registry strictly isolated by owner UID or Admin"
+    },
+    "/admins/{adminId}": {
+      "schema": "Admin",
+      "description": "Trusted admin identities managed strictly by verified admins"
+    },
+    "/executions/{executionId}": {
+      "schema": "TradeExecution",
+      "description": "Immutable trade audit records isolated by owner userId or Admin"
+    },
+    "/autonomous_decisions/{decisionId}": {
+      "schema": "AutonomousDecision",
+      "description": "Immutable autonomous AI decision logs isolated by userId or Admin"
+    },
+    "/cloud_trading/{docId}": {
+      "schema": "CloudTradingState",
+      "description": "Authenticated and schema-validated perpetual daemon telemetry"
+    },
+    "/admin_alerts/{alertId}": {
+      "schema": "AdminBudgetAlert",
+      "description": "Admin-only GCP budget consumption threshold alerts emitted by Cloud Functions"
+    },
+    "/budget_telemetry/{docId}": {
+      "schema": "BudgetTelemetry",
+      "description": "Admin-only daily Google Cloud spend metrics and threshold configuration"
+    },
+    "/deployment_audits/{auditId}": {
+      "schema": "DeploymentAuditRecord",
+      "description": "Immutable admin-recorded smart contract and deployment rule verification audits"
+    }
+  }
+}
