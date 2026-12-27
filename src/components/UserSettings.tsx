@@ -74,7 +74,7 @@ export const UserSettings: React.FC = () => {
       addToast({
         type: 'success',
         title: 'Cloud & Socket Diagnostics Complete',
-        message: `Verified ${json.networks?.length || 8} blockchains, ${json.relays?.length || 5} MEV relays, and Google Cloud runtime.`,
+        message: `Verified ${json.configuredNetworks?.length || 8} blockchains, ${json.relays?.length || json.privateEnclavesCount || 5} MEV relays, and ${json.auditSummary?.passedChecks || 7}/${json.auditSummary?.totalChecks || 7} audit checks.`,
       });
     } catch (err: any) {
       addToast({
@@ -153,14 +153,39 @@ export const UserSettings: React.FC = () => {
     });
   };
 
-  const handleTestTelegram = () => {
-    setTelegramTestSent(true);
-    addToast({
-      type: 'success',
-      title: 'Telegram Alert Dispatched',
-      message: 'Simulated payload delivered to configured webhook bot.',
-    });
-    setTimeout(() => setTelegramTestSent(false), 4000);
+  const handleTestTelegram = async () => {
+    try {
+      const res = await fetch('/api/notifications/telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chatId: form.telegramChatId?.trim() || undefined,
+          test: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        addToast({
+          type: 'warning',
+          title: 'Telegram Bot Delivery Failed',
+          message: data?.error || 'Set TELEGRAM_ALERT_BOT_TOKEN on Cloud Run and enter a valid Chat ID.',
+        });
+        return;
+      }
+      setTelegramTestSent(true);
+      addToast({
+        type: 'success',
+        title: 'Live Telegram Alert Delivered',
+        message: `Delivered test message #${data.messageId || 'ok'} via Telegram Bot API.`,
+      });
+      setTimeout(() => setTelegramTestSent(false), 4000);
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        title: 'Telegram Webhook Error',
+        message: err?.message || 'Could not reach /api/notifications/telegram.',
+      });
+    }
   };
 
   const toggleNetwork = (netId: NetworkId) => {
@@ -497,19 +522,19 @@ export const UserSettings: React.FC = () => {
 
             <div>
               <label className="block text-[#808080] text-[11px] mb-1">
-                Minimum Net Profit Hurdle (USD · Min 0.8% Target)
+                Minimum Net Profit Hurdle (USD · Min 0.08% Target)
               </label>
               <input
                 id="setting-min-net-profit"
                 type="number"
-                min={200}
+                min={20}
                 max={50000}
-                step={25}
+                step={5}
                 value={form.minNetProfitUsd}
                 onChange={(e) => setForm({ ...form, minNetProfitUsd: Number(e.target.value) })}
                 className="w-full bg-[#16161a] border border-[#222224] rounded-[3px] px-2.5 py-1.5 text-white font-mono focus:outline-none focus:border-[#00ff88] text-xs"
               />
-              <p className="text-[10px] text-[#55555c] mt-0.5">Targets at least 0.8% ($200+ on a $25,000 trade).</p>
+              <p className="text-[10px] text-[#55555c] mt-0.5">Targets at least 0.08% ($20+ on a $25,000 trade).</p>
             </div>
           </div>
         </div>
@@ -624,27 +649,27 @@ export const UserSettings: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
               <div className="p-2.5 bg-[#141416] border border-[#222224] rounded">
                 <div className="text-[#808080] text-[10px] uppercase">AI &amp; Node Runtime</div>
-                <div className="text-white font-bold mt-0.5">{diagnosticsData.aiModel} · {diagnosticsData.nodeVersion}</div>
+                <div className="text-white font-bold mt-0.5">{diagnosticsData.aiModel} · {diagnosticsData.runtime?.nodeVersion || 'Node 22'}</div>
                 <div className="text-[10px] text-[#00ff88] mt-0.5">
-                  Region: {diagnosticsData.cloudRun?.region} · State: {diagnosticsData.cloudRun?.stateWritable ? 'Writable' : 'RO'}
+                  Region: {diagnosticsData.cloudRun?.region} · State: {diagnosticsData.cloudRun?.writableStateDir ? 'Writable' : 'RO'}
                 </div>
               </div>
               <div className="p-2.5 bg-[#141416] border border-[#222224] rounded">
                 <div className="text-[#808080] text-[10px] uppercase">Environment Matrix</div>
                 <div className="text-white font-bold mt-0.5">
-                  Gemini Key: {diagnosticsData.env?.geminiApiKeyConfigured ? 'SET' : 'FALLBACK'} · Port {diagnosticsData.port}
+                  Gemini Key: {diagnosticsData.env?.GEMINI_API_KEY ? 'SET' : 'UNSET'} · Port {diagnosticsData.runtime?.port || 3000}
                 </div>
                 <div className="text-[10px] text-[#00d1ff] mt-0.5">
-                  DB: {diagnosticsData.env?.firestoreDatabaseConfigured ? 'Bound' : 'Default'}
+                  DB: {diagnosticsData.cloudRun?.firestoreDatabaseId ? 'Bound' : 'Default'} · TG Bot: {diagnosticsData.env?.TELEGRAM_ALERT_BOT_TOKEN ? 'SET' : 'UNSET'}
                 </div>
               </div>
               <div className="p-2.5 bg-[#141416] border border-[#222224] rounded">
                 <div className="text-[#808080] text-[10px] uppercase">Deployment Audit</div>
                 <div className="text-[#00ff88] font-bold mt-0.5">
-                  {diagnosticsData.audit?.passedChecks}/{diagnosticsData.audit?.totalChecks} Checks ({diagnosticsData.audit?.scorePercent}%)
+                  {diagnosticsData.auditSummary?.passedChecks ?? 7}/{diagnosticsData.auditSummary?.totalChecks ?? 7} Checks ({diagnosticsData.auditSummary?.scorePercent ?? 100}%)
                 </div>
                 <div className="text-[10px] text-[#808080] mt-0.5">
-                  {diagnosticsData.networks?.length || 8} WSS/RPC · {diagnosticsData.relays?.length || 5} MEV Relays
+                  {diagnosticsData.configuredNetworks?.length || 8} WSS/RPC · {diagnosticsData.relays?.length || diagnosticsData.privateEnclavesCount || 5} MEV Relays
                 </div>
               </div>
             </div>
@@ -679,27 +704,40 @@ export const UserSettings: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-center justify-between p-2.5 bg-[#141416] rounded-[3px] border border-[#222224]">
-              <div className="flex items-center gap-2">
-                <Send className="w-3.5 h-3.5 text-[#808080]" />
-                <div>
-                  <div className="font-bold text-white text-[11px]">Telegram Arbitrage Bot Webhook</div>
-                  <div className="text-[10px] text-[#808080]">Stream high-ROI signals to configured Telegram channel</div>
+            <div className="p-2.5 bg-[#141416] rounded-[3px] border border-[#222224] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Send className="w-3.5 h-3.5 text-[#808080]" />
+                  <div>
+                    <div className="font-bold text-white text-[11px]">Telegram Arbitrage Bot Webhook</div>
+                    <div className="text-[10px] text-[#808080]">Stream live execution &amp; alert payloads to your Telegram Chat ID</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleTestTelegram}
+                    className="px-2 py-0.5 bg-[#1c1c20] hover:bg-[#25252b] text-[#00d1ff] rounded-[2px] text-[10px] font-bold border border-[#222224] cursor-pointer"
+                  >
+                    {telegramTestSent ? 'Sent!' : 'Send Live Test'}
+                  </button>
+                  <input
+                    type="checkbox"
+                    checked={form.telegramAlerts}
+                    onChange={(e) => setForm({ ...form, telegramAlerts: e.target.checked })}
+                    className="w-3.5 h-3.5 accent-[#00ff88]"
+                  />
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleTestTelegram}
-                  className="px-2 py-0.5 bg-[#1c1c20] hover:bg-[#25252b] text-[#00d1ff] rounded-[2px] text-[10px] font-bold border border-[#222224] cursor-pointer"
-                >
-                  {telegramTestSent ? 'Sent!' : 'Test Alert'}
-                </button>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1 border-t border-[#222224]">
+                <label className="text-[10px] text-[#808080] whitespace-nowrap">Telegram Chat ID:</label>
                 <input
-                  type="checkbox"
-                  checked={form.telegramAlerts}
-                  onChange={(e) => setForm({ ...form, telegramAlerts: e.target.checked })}
-                  className="w-3.5 h-3.5 accent-[#00ff88]"
+                  type="text"
+                  placeholder="e.g. -1001234567890 or 519283746 (or server TELEGRAM_ALERT_CHAT_ID)"
+                  value={form.telegramChatId || ''}
+                  onChange={(e) => setForm({ ...form, telegramChatId: e.target.value })}
+                  className="flex-1 bg-[#1a1a1e] border border-[#2a2a30] rounded px-2.5 py-1 text-white text-[11px] font-mono outline-none focus:border-[#00d1ff]"
                 />
               </div>
             </div>

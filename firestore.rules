@@ -116,7 +116,8 @@ service cloud.firestore {
           'adminFeeUsd', 'status', 'blockNumber', 'executionLatencyMs',
           'relayUsed', 'gasUsed', 'effectiveGasPriceGwei',
           'isSimultaneousBatch', 'batchGroupId', 'chainsInBatch',
-          'syndicatedProviders', 'stealthShield', 'timestamp'
+          'syndicatedProviders', 'stealthShield',
+          'executionMode', 'isSimulated', 'verifiedOnChain', 'timestamp'
         ])
         && isValidId(data.id)
         && isValidId(data.userId)
@@ -148,7 +149,10 @@ service cloud.firestore {
         && (!('batchGroupId' in data) || (data.batchGroupId is string && data.batchGroupId.size() <= 64))
         && (!('chainsInBatch' in data) || (data.chainsInBatch is list && data.chainsInBatch.size() <= 16 && (data.chainsInBatch.size() == 0 || data.chainsInBatch[0] is string)))
         && (!('syndicatedProviders' in data) || (data.syndicatedProviders is list && data.syndicatedProviders.size() <= 8 && (data.syndicatedProviders.size() == 0 || data.syndicatedProviders[0] is string)))
-        && (!('stealthShield' in data) || data.stealthShield is map);
+        && (!('stealthShield' in data) || data.stealthShield is map)
+        && (!('executionMode' in data) || data.executionMode in ['MAINNET_LIVE', 'PAPER_SIMULATION'])
+        && (!('isSimulated' in data) || data.isSimulated is bool)
+        && (!('verifiedOnChain' in data) || data.verifiedOnChain is bool);
     }
 
     function isValidAutonomousDecision(data) {
@@ -268,8 +272,61 @@ service cloud.firestore {
         && data.rulesVerified is bool
         && data.passedChecks is number && data.passedChecks >= 0
         && data.totalChecks is number && data.totalChecks > 0
-        && data.proofHash is string && data.proofHash.size() > 0 && data.proofHash.size() <= 128
-        && data.createdAt is number && data.createdAt > 0;
+      && data.proofHash is string && data.proofHash.size() > 0 && data.proofHash.size() <= 128
+      && data.createdAt is number && data.createdAt > 0;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'minTradeSizeUsd', 'maxLoanSizeUsd', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'theme', 'minTradeSizeUsd', 'maxLoanSizeUsd',
+          'maxSlippagePercent', 'minNetProfitUsd', 'maxGasPriceGwei',
+          'autoExecute', 'enabledNetworks', 'preferredProviders',
+          'privateRelayOnly', 'soundAlerts', 'telegramAlerts',
+          'telegramChatId', 'emergencyStop', 'gasOptimization',
+          'stealthProtection', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.minTradeSizeUsd is number && data.minTradeSizeUsd >= 25000
+        && data.maxLoanSizeUsd is number && data.maxLoanSizeUsd >= data.minTradeSizeUsd
+        && data.updatedAt is number && data.updatedAt > 0
+        && (!('theme' in data) || data.theme in ['dark', 'light', 'system'])
+        && (!('maxSlippagePercent' in data) || (data.maxSlippagePercent is number && data.maxSlippagePercent >= 0 && data.maxSlippagePercent <= 10))
+        && (!('minNetProfitUsd' in data) || (data.minNetProfitUsd is number && data.minNetProfitUsd >= 0))
+        && (!('maxGasPriceGwei' in data) || (data.maxGasPriceGwei is number && data.maxGasPriceGwei >= 0))
+        && (!('autoExecute' in data) || data.autoExecute is bool)
+        && (!('enabledNetworks' in data) || data.enabledNetworks is map)
+        && (!('preferredProviders' in data) || data.preferredProviders is map)
+        && (!('privateRelayOnly' in data) || data.privateRelayOnly is bool)
+        && (!('soundAlerts' in data) || data.soundAlerts is bool)
+        && (!('telegramAlerts' in data) || data.telegramAlerts is bool)
+        && (!('telegramChatId' in data) || (data.telegramChatId is string && data.telegramChatId.size() <= 64))
+        && (!('emergencyStop' in data) || data.emergencyStop is bool)
+        && (!('gasOptimization' in data) || data.gasOptimization is map)
+        && (!('stealthProtection' in data) || data.stealthProtection is map);
+    }
+
+    function isValidDeployedContractBinding(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'networkId', 'address', 'verifiedOnChain', 'verifiedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'networkId', 'address', 'verifiedOnChain',
+          'bytecodeBytes', 'blockNumber', 'codeHash', 'verifiedAt', 'explorerUrl'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.networkId is string && data.networkId.size() > 0 && data.networkId.size() <= 32
+        && data.address is string && data.address.size() >= 32 && data.address.size() <= 128
+        && data.verifiedOnChain is bool
+        && data.verifiedAt is number && data.verifiedAt > 0
+        && (!('bytecodeBytes' in data) || (data.bytecodeBytes is number && data.bytecodeBytes >= 0))
+        && (!('blockNumber' in data) || (data.blockNumber is number && data.blockNumber >= 0))
+        && (!('codeHash' in data) || (data.codeHash is string && data.codeHash.size() <= 128))
+        && (!('explorerUrl' in data) || (data.explorerUrl is string && data.explorerUrl.size() <= 256));
     }
 
     // ==========================================================
@@ -474,6 +531,66 @@ service cloud.firestore {
         && incoming().id == auditId
         && incoming().auditorUid == request.auth.uid;
       allow update, delete: if false;
+    }
+
+    // ==========================================================
+    // USER SETTINGS COLLECTION (Owner UID & Admin Scoped)
+    // ==========================================================
+    match /user_settings/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.userId == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && incoming().id == userId
+        && (isAdmin() || (request.auth.uid == userId && incoming().userId == request.auth.uid));
+
+      allow update: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && (isAdmin() || request.auth.uid == userId);
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ==========================================================
+    // DEPLOYED CONTRACTS BINDING COLLECTION (Owner & Admin Scoped)
+    // ==========================================================
+    match /deployed_contracts/{bindingId} {
+      allow get: if isValidId(bindingId) && (
+        isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && resource.data.userId == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(bindingId)
+        && isValidDeployedContractBinding(incoming())
+        && incoming().id == bindingId
+        && (isAdmin() || incoming().userId == request.auth.uid);
+
+      allow update: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(bindingId)
+        && isValidDeployedContractBinding(incoming())
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow delete: if isValidId(bindingId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
     }
   }
 }

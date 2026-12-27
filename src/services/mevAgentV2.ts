@@ -12,9 +12,9 @@ import { isApprovedPrivateBuilderUrl, resolvePrivateBuilderRoute } from '../data
 
 export const DEFAULT_MEV_AGENT_V2_CONFIG: MevAgentV2Config = {
   minBorrowUsd: 25000, // Core Constraint 1: $25,000/trade/blockchain Floor
-  minNetProfitUsd: 200, // Core Constraint 2: $200 Base Profit Target (0.8% of $25,000)
-  minNetProfitPct: 0.8, // 0.8% of borrowed amount
-  minNetProfitBps: 80, // 80 bps = 0.80%
+  minNetProfitUsd: 20, // Core Constraint 2: $20 Base Profit Target (0.08% of $25,000)
+  minNetProfitPct: 0.08, // 0.08% of borrowed amount
+  minNetProfitBps: 8, // 8 bps = 0.08%
   maxGasUsd: 150, // C4 Gas Ceiling in USD
   maxGasPctOfProfit: 25, // C4 Gas Max % of Gross Profit
   maxSlippageBps: 25, // C5 Max 25 bps slippage (0.25%)
@@ -559,7 +559,7 @@ export class MevAgentV2Engine {
         min_spread_bps_required: 108.4,
         gross_profit_usd: 355.0,
         fees: { flash: 0.0, swap: 25.0, gas: 18.5, slippage: 12.0 },
-        net_profit_usd: 299.5, // 1.20% on $25,000 (clears $200 / 0.8% hurdle)
+        net_profit_usd: 299.5, // 1.20% on $25,000 (clears $20 / 0.08% hurdle)
         q_star_unconstrained: 25000,
         q_reconciled: 25000,
         floor_applied: true,
@@ -613,12 +613,12 @@ export class MevAgentV2Engine {
         min_spread_bps_required: 105.2,
         gross_profit_usd: 180.0,
         fees: { flash: 12.5, swap: 25.0, gas: 1.8, slippage: 8.5 },
-        net_profit_usd: 132.2, // 0.53% -> fails 0.8% hurdle ($200 required)
+        net_profit_usd: 12.2, // 0.049% -> fails 0.08% hurdle ($20 required)
         q_star_unconstrained: 14000,
         q_reconciled: 25000,
         floor_applied: true,
         floor_reconciliation: 'ABORTED_BELOW_FLOOR',
-        profit_at_floor_usd: 132.2,
+        profit_at_floor_usd: 12.2,
         sizing_grid_points: 20,
         kelly_fraction_applied: 0.0,
         competition_discount_pct: 0.0,
@@ -639,7 +639,7 @@ export class MevAgentV2Engine {
           C11_stealth_block_privacy: true,
         },
         action: 'ABORT',
-        abort_reason: 'SPREAD_BELOW_COST_FLOOR: Gross spread 72.0 bps < required 105.2 bps ($132.20 fails $200.00 / 0.8% hurdle).',
+        abort_reason: 'SPREAD_BELOW_COST_FLOOR: Gross spread 24.0 bps < required 27.2 bps ($12.20 fails $20.00 / 0.08% hurdle).',
         tx_hash: null,
         included: null,
         realized_net_profit_usd: null,
@@ -656,12 +656,12 @@ export class MevAgentV2Engine {
         min_spread_bps_required: 102.0,
         gross_profit_usd: 160.0,
         fees: { flash: 0.0, swap: 25.0, gas: 0.8, slippage: 14.0 },
-        net_profit_usd: 120.2,
+        net_profit_usd: 9.2,
         q_star_unconstrained: 9500,
         q_reconciled: 25000,
         floor_applied: true,
         floor_reconciliation: 'ABORTED_BELOW_FLOOR',
-        profit_at_floor_usd: 120.2,
+        profit_at_floor_usd: 9.2,
         sizing_grid_points: 20,
         kelly_fraction_applied: 0.0,
         competition_discount_pct: 0.0,
@@ -682,7 +682,7 @@ export class MevAgentV2Engine {
           C11_stealth_block_privacy: true,
         },
         action: 'ABORT',
-        abort_reason: 'FLOOR_OVERSIZE_UNPROFITABLE: q* ($9,500) < floor, profit at $25,000 floor ($120.20) fails 0.8% ($200) hurdle.',
+        abort_reason: 'FLOOR_OVERSIZE_UNPROFITABLE: q* ($9,500) < floor, profit at $25,000 floor ($9.20) fails 0.08% ($20) hurdle.',
         tx_hash: null,
         included: null,
         realized_net_profit_usd: null,

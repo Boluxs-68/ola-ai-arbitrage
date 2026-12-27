@@ -122,6 +122,28 @@ export interface ArbitrageStrategySystemConfig {
   keyMechanics: string[];
 }
 
+export type ExecutionMode = 'MAINNET_LIVE' | 'PAPER_SIMULATION';
+
+export interface DeployedContractRecord {
+  networkId: NetworkId;
+  address: string;
+  verifiedOnChain: boolean;
+  bytecodeBytes: number;
+  blockNumber: number;
+  codeHash?: string | null;
+  verifiedAt: number;
+  explorerUrl?: string;
+}
+
+export interface WalletTokenBalance {
+  symbol: string;
+  address: string;
+  decimals: number;
+  balance: number;
+  usdValue: number;
+  networkId: NetworkId;
+}
+
 export interface ArbitrageOpportunity {
   id: string;
   networkId: NetworkId;
@@ -142,6 +164,7 @@ export interface ArbitrageOpportunity {
   userPayoutUsd: number; // 75% of Net Profit
   adminFeeUsd: number; // 25% of Net Profit
   roiPercent: number;
+  profitPercent?: number;
   route: SwapRouteStep[];
   exchangesInvolved: string[];
   executionTimeMs: number;
@@ -158,6 +181,10 @@ export interface ArbitrageOpportunity {
   batchGroupId?: string;
   crossRateProduct?: number; // For triangular & cyclic strategies (e.g. 1.0124)
   stealthShield?: StealthExecutionProof;
+  quoteSource?: 'LIVE_DEX_QUOTE' | 'PAPER_BENCHMARK';
+  isSimulated?: boolean;
+  meetsProfitHurdle?: boolean;
+  rawRoundTripDeltaUsd?: number;
 }
 
 export interface TradeExecutionRecord {
@@ -191,6 +218,9 @@ export interface TradeExecutionRecord {
   chainsInBatch?: NetworkId[];
   syndicatedProviders?: string[];
   stealthShield?: StealthExecutionProof;
+  executionMode?: ExecutionMode;
+  isSimulated?: boolean;
+  verifiedOnChain?: boolean;
 }
 
 export interface BlockchainSocketInfo {
@@ -273,7 +303,7 @@ export interface UserSettingsState {
   minTradeSizeUsd: number; // Default 25,000 (/trade/blockchain mandated floor)
   maxLoanSizeUsd: number; // e.g. 5,000,000
   maxSlippagePercent: number; // e.g. 0.5%
-  minNetProfitUsd: number; // Default $200 (0.8% of $25,000)
+  minNetProfitUsd: number; // Default $20 (0.08% of $25,000)
   maxGasPriceGwei: number; // e.g. 80 Gwei
   autoExecute: boolean;
   enabledNetworks: Record<NetworkId, boolean>;
@@ -382,6 +412,7 @@ export interface TokenAllowance {
   allowanceValueUsd: number;
   networkId: NetworkId;
   riskLevel: 'SAFE' | 'REVOKE_RECOMMENDED';
+  source?: 'ON_CHAIN_RPC' | 'PAPER_SIMULATION';
 }
 
 export interface CloudTradeLogEntry {
@@ -396,6 +427,8 @@ export interface CloudTradeLogEntry {
   simultaneousBatchId?: string;
   stealthMode?: string;
   commitHash?: string;
+  isSimulated?: boolean;
+  executionMode?: ExecutionMode;
 }
 
 export interface CloudPerpetualTradingState {
@@ -422,11 +455,13 @@ export interface CloudPerpetualTradingState {
   lastBatchExecutedCount?: number;
   recentTrades: CloudTradeLogEntry[];
   stealthProtectedCount?: number;
+  signerConfigured?: boolean;
+  daemonMode?: 'LIVE_SIGNER' | 'PAPER_SIMULATION';
 }
 
 export const MIN_UNIT_TRADE_SIZE_USD = 25000; // Hard constraint 1: $25,000 per trade per blockchain floor
-export const MIN_PROFIT_TARGET_PERCENT = 0.8; // Hard constraint 2: 0.8% minimum expected net profit target
-export const MIN_PROFIT_TARGET_USD = 200; // $200 net profit target on $25,000 unit trade
+export const MIN_PROFIT_TARGET_PERCENT = 0.08; // Hard constraint 2: 0.08% (8 bps) minimum expected net profit target
+export const MIN_PROFIT_TARGET_USD = 20; // $20 net profit target on $25,000 unit trade (0.08%)
 
 export interface FlashLoanProviderAdapter {
   id: FlashLoanProviderId;
@@ -445,7 +480,7 @@ export interface FlashLoanProviderAdapter {
 export interface CombinedProviderLoanPlan {
   totalBorrowedUsd: number;
   unitTradeCompliant: boolean; // Must be >= $25,000 per trade/blockchain
-  profitTargetCompliant: boolean; // Must be >= 0.8% of borrowed amount
+  profitTargetCompliant: boolean; // Must be >= 0.08% of borrowed amount
   expectedNetProfitUsd: number;
   expectedProfitPct: number;
   providersUsed: SyndicatedFlashLoanLeg[];
@@ -482,9 +517,9 @@ export type OpportunityType = 'arbitrage' | 'cross_exchange' | 'sandwich' | 'bac
 
 export interface MevAgentV2Config {
   minBorrowUsd: number; // default $25,000 (Hard constraint 1: Unit trade size per trade per blockchain)
-  minNetProfitUsd: number; // default $200 (Hard constraint 2: 0.8% of $25k)
-  minNetProfitPct: number; // default 0.8%
-  minNetProfitBps: number; // default 80 bps (0.8%)
+  minNetProfitUsd: number; // default $20 (Hard constraint 2: 0.08% of $25k)
+  minNetProfitPct: number; // default 0.08%
+  minNetProfitBps: number; // default 8 bps (0.08%)
   maxGasUsd: number; // default $150
   maxGasPctOfProfit: number; // default 25%
   maxSlippageBps: number; // default 25 bps (0.25%)

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { auth, registerAdminIdentity, saveUserToFirestore, signInWithGoogle } from '../services/firebase';
+import { auth, fetchUserFromFirestore, registerAdminIdentity, saveUserToFirestore, signInWithGoogle } from '../services/firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { PlatformUser, UserRole } from '../types';
 import { TigerLogo } from './TigerLogo';
@@ -41,20 +41,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
     users,
     setUsers,
     setActivePage,
+    setExecutionMode,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'quick' | 'email'>('quick');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isRegisterMode, setIsRegisterMode] = useState(false);
-  const [roleSelect, setRoleSelect] = useState<UserRole>(defaultRole === 'Admin' ? 'Admin' : 'Trader');
+  const [roleSelect, setRoleSelect] = useState<UserRole>(defaultRole === 'Admin' ? 'Trader' : 'Trader');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setErrorMsg('');
-      setRoleSelect(defaultRole === 'Admin' ? 'Admin' : 'Trader');
+      setRoleSelect('Trader');
       if (defaultRole === 'Admin') {
         setEmail('boluxscryptoworld@gmail.com');
       }
@@ -63,128 +64,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
 
   if (!isOpen) return null;
 
-  // 1-Click Instant Access as Admin
+  const isVerifiedPrimaryAdminEmail = (addr?: string | null, verified?: boolean): boolean =>
+    Boolean(verified) && (addr || '').toLowerCase() === 'boluxscryptoworld@gmail.com';
+
+  // Verified Admin Sign-In (Enforces Real Firebase Authentication — Zero Fake Elevation)
   const handleQuickAdminLogin = async () => {
     setIsLoading(true);
+    setErrorMsg('');
     try {
-      const adminUser: PlatformUser = {
-        id: auth.currentUser?.uid || 'usr-admin-master',
-        username: 'BoluxsAdmin_Master',
-        email: auth.currentUser?.email || 'boluxscryptoworld@gmail.com',
+      const fbUser = isVerifiedPrimaryAdminEmail(auth.currentUser?.email, auth.currentUser?.emailVerified)
+        ? auth.currentUser!
+        : await signInWithGoogle();
+
+      if (!isVerifiedPrimaryAdminEmail(fbUser.email, fbUser.emailVerified)) {
+        setErrorMsg(
+          `Access Denied: Verified Firebase account (${fbUser.email || 'unknown'}) is not authorized as Primary Admin (boluxscryptoworld@gmail.com).`
+        );
+        return;
+      }
+
+      const existingProfile = await fetchUserFromFirestore(fbUser.uid).catch(() => null);
+      const adminUser: PlatformUser = existingProfile || {
+        id: fbUser.uid,
+        username: fbUser.displayName || 'BoluxsAdmin_Master',
+        email: fbUser.email || 'boluxscryptoworld@gmail.com',
         walletAddress: adminWallet.address || '0x0A92B38F17A63901b6727289c0205De36177fDe5',
         role: 'Admin',
         status: 'ACTIVE',
         kycStatus: 'VERIFIED',
-        registeredAt: Date.now() - 1000 * 60 * 60 * 24 * 90,
-        lastActiveAt: Date.now(),
-        totalVolumeUsd: 28500000,
-        totalNetProfitUsd: 340000,
-        totalProfitUsd: 85000,
-        totalAdminFeesGeneratedUsd: 85000,
-        executionCount: 142,
-        successfulTrades: 140,
-        revertedTrades: 2,
-      };
-
-      setCurrentUser(adminUser);
-      setActiveRole('Admin');
-      setAdminWallet((prev) => ({
-        ...prev,
-        isConnected: true,
-        address: adminUser.walletAddress,
-        role: 'Admin',
-      }));
-
-      // Register in Firestore /admins
-      await registerAdminIdentity(adminUser.id, adminUser.email).catch(() => {});
-      await saveUserToFirestore(adminUser).catch(() => {});
-
-      addToast({
-        type: 'success',
-        title: 'Logged in as Admin (Supreme Access)',
-        message: 'Welcome Admin! You have full authority to approve, suspend, or delete users.',
-      });
-      setActivePage('admin_dashboard');
-      onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to authenticate Admin.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // 1-Click Instant Access as Trader
-  const handleQuickTraderLogin = async (selectedRole: UserRole = 'Trader') => {
-    setIsLoading(true);
-    try {
-      const randomSuffix =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID().slice(0, 8)
-          : Date.now().toString(36);
-      const traderUser: PlatformUser = {
-        id: auth.currentUser?.uid || `usr-trader-${randomSuffix}`,
-        username: selectedRole === 'Quant' ? 'CitadelAlpha_Desk' : 'NexusTrader_Pro',
-        email: auth.currentUser?.email || (selectedRole === 'Quant' ? 'quant-desk@boluxs.io' : 'trader@boluxs.io'),
-        walletAddress: userWallet.address || '0x71C83a489E58A403612d765384F4982B49479321',
-        role: selectedRole,
-        status: 'ACTIVE',
-        kycStatus: 'NOT_REQUIRED',
-        registeredAt: Date.now() - 1000 * 60 * 60 * 24 * 14,
-        lastActiveAt: Date.now(),
-        totalVolumeUsd: 1450000,
-        totalNetProfitUsd: 18200,
-        totalProfitUsd: 13650,
-        totalAdminFeesGeneratedUsd: 4550,
-        executionCount: 19,
-        successfulTrades: 19,
-        revertedTrades: 0,
-      };
-
-      setCurrentUser(traderUser);
-      setActiveRole('User');
-      setUserWallet((prev) => ({
-        ...prev,
-        isConnected: true,
-        address: traderUser.walletAddress,
-        role: 'User',
-      }));
-
-      await saveUserToFirestore(traderUser).catch(() => {});
-
-      addToast({
-        type: 'success',
-        title: `Logged in as ${selectedRole}`,
-        message: `Welcome back! Non-custodial session activated with 75% profit payout guarantee.`,
-      });
-      setActivePage('terminal');
-      onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to authenticate.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const isVerifiedPrimaryAdminEmail = (addr?: string | null, verified?: boolean): boolean =>
-    Boolean(verified) && (addr || '').toLowerCase() === 'boluxscryptoworld@gmail.com';
-
-  // Google Sign-In with Firebase Auth
-  const handleGoogleSignIn = async () => {
-    setIsLoading(true);
-    setErrorMsg('');
-    try {
-      const fbUser = await signInWithGoogle();
-      const isAdminEmail = isVerifiedPrimaryAdminEmail(fbUser.email, fbUser.emailVerified);
-      const assignedRole: UserRole = isAdminEmail ? 'Admin' : 'Trader';
-
-      const profile: PlatformUser = {
-        id: fbUser.uid,
-        username: fbUser.displayName || fbUser.email?.split('@')[0] || 'Web3Trader',
-        email: fbUser.email || 'user@boluxs.io',
-        walletAddress: assignedRole === 'Admin' ? adminWallet.address : userWallet.address,
-        role: assignedRole,
-        status: 'ACTIVE',
-        kycStatus: assignedRole === 'Admin' ? 'VERIFIED' : 'NOT_REQUIRED',
         registeredAt: Date.now(),
         lastActiveAt: Date.now(),
         totalVolumeUsd: 0,
@@ -196,30 +103,143 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
         revertedTrades: 0,
       };
 
+      setCurrentUser({ ...adminUser, role: 'Admin', status: 'ACTIVE', lastActiveAt: Date.now() });
+      setActiveRole('Admin');
+      setAdminWallet((prev) => ({
+        ...prev,
+        isConnected: Boolean(prev.address),
+        address: adminUser.walletAddress || prev.address,
+        role: 'Admin',
+      }));
+
+      await registerAdminIdentity(fbUser.uid, adminUser.email).catch(() => {});
+      await saveUserToFirestore({ ...adminUser, role: 'Admin', status: 'ACTIVE' }).catch(() => {});
+
+      addToast({
+        type: 'success',
+        title: 'Verified Firebase Admin Signed In',
+        message: `Authenticated ${adminUser.email} with live Firestore RBAC governance access.`,
+      });
+      setActivePage('admin_dashboard');
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Admin sign-in cancelled or failed. Authenticate with verified Admin Google credentials.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Guest Paper Exploration Session (Clearly Isolated in Paper Simulation Mode)
+  const handleQuickTraderLogin = async (selectedRole: UserRole = 'Trader') => {
+    setIsLoading(true);
+    try {
+      const randomSuffix =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID().slice(0, 8)
+          : Date.now().toString(36);
+      const safeRole: UserRole = selectedRole === 'Quant' ? 'Quant' : 'Trader';
+      const traderUser: PlatformUser = {
+        id: `guest-paper-${randomSuffix}`,
+        username: safeRole === 'Quant' ? 'GuestQuant_Paper' : 'GuestTrader_Paper',
+        email: safeRole === 'Quant' ? 'guest-quant@paper.local' : 'guest-trader@paper.local',
+        walletAddress: userWallet.address || '',
+        role: safeRole,
+        status: 'ACTIVE',
+        kycStatus: 'NOT_REQUIRED',
+        registeredAt: Date.now(),
+        lastActiveAt: Date.now(),
+        totalVolumeUsd: 0,
+        totalNetProfitUsd: 0,
+        totalProfitUsd: 0,
+        totalAdminFeesGeneratedUsd: 0,
+        executionCount: 0,
+        successfulTrades: 0,
+        revertedTrades: 0,
+      };
+
+      setCurrentUser(traderUser);
+      setActiveRole('User');
+      setExecutionMode('PAPER_SIMULATION');
+
+      addToast({
+        type: 'info',
+        title: `Guest ${safeRole} Paper Session Started`,
+        message: 'Running in isolated Paper Simulation mode. Sign in with Google/Email and connect an external Web3 wallet for live execution.',
+      });
+      setActivePage('terminal');
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to start guest session.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Google Sign-In with Firebase Auth
+  const handleGoogleSignIn = async () => {
+    setIsLoading(true);
+    setErrorMsg('');
+    try {
+      const fbUser = await signInWithGoogle();
+      const isAdminEmail = isVerifiedPrimaryAdminEmail(fbUser.email, fbUser.emailVerified);
+      const existingRemote = await fetchUserFromFirestore(fbUser.uid).catch(() => null);
+      const assignedRole: UserRole = isAdminEmail ? 'Admin' : existingRemote?.role === 'Quant' || existingRemote?.role === 'Pro' ? existingRemote.role : 'Trader';
+
+      const profile: PlatformUser = existingRemote
+        ? {
+            ...existingRemote,
+            id: fbUser.uid,
+            email: fbUser.email || existingRemote.email,
+            role: assignedRole,
+            status: isAdminEmail ? 'ACTIVE' : existingRemote.status,
+            lastActiveAt: Date.now(),
+          }
+        : {
+            id: fbUser.uid,
+            username: fbUser.displayName || fbUser.email?.split('@')[0] || 'Web3Trader',
+            email: fbUser.email || 'user@boluxs.io',
+            walletAddress: assignedRole === 'Admin' ? adminWallet.address : userWallet.address,
+            role: assignedRole,
+            status: isAdminEmail ? 'ACTIVE' : 'PENDING',
+            kycStatus: isAdminEmail ? 'VERIFIED' : 'NOT_REQUIRED',
+            registeredAt: Date.now(),
+            lastActiveAt: Date.now(),
+            totalVolumeUsd: 0,
+            totalNetProfitUsd: 0,
+            totalProfitUsd: 0,
+            totalAdminFeesGeneratedUsd: 0,
+            executionCount: 0,
+            successfulTrades: 0,
+            revertedTrades: 0,
+          };
+
       setCurrentUser(profile);
       setActiveRole(assignedRole === 'Admin' ? 'Admin' : 'User');
       if (assignedRole === 'Admin') {
         setAdminWallet((prev) => ({
           ...prev,
-          isConnected: true,
-          address: profile.walletAddress,
+          isConnected: Boolean(profile.walletAddress || prev.address),
+          address: profile.walletAddress || prev.address,
           role: 'Admin',
         }));
         await registerAdminIdentity(profile.id, profile.email).catch(() => {});
       } else {
         setUserWallet((prev) => ({
           ...prev,
-          isConnected: true,
-          address: profile.walletAddress,
+          isConnected: Boolean(profile.walletAddress || prev.address),
+          address: profile.walletAddress || prev.address,
           role: 'User',
         }));
       }
       await saveUserToFirestore(profile).catch(() => {});
 
       addToast({
-        type: 'success',
+        type: profile.status === 'PENDING' ? 'warning' : 'success',
         title: `Signed in as ${profile.role} with Google`,
-        message: `Welcome ${profile.username}! Connected with verified Google account.`,
+        message:
+          profile.status === 'PENDING'
+            ? `Welcome ${profile.username}! Account registered in Firestore and awaiting Admin approval.`
+            : `Welcome ${profile.username}! Synced live profile from Firestore.`,
       });
       setActivePage(assignedRole === 'Admin' ? 'admin_dashboard' : 'terminal');
       onClose();
@@ -354,12 +374,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
                 <h2 className="text-sm font-bold text-[#0c2340] uppercase tracking-wider">
                   Boluxs Quantum AI Nig Ltd
                 </h2>
-                <span className="text-[9px] bg-[#fef3c7] text-[#b45309] border border-[#fde68a] px-1 py-0.2 rounded font-bold uppercase">
-                  Virtual But Real
+                <span className="text-[9px] bg-[#059669]/15 text-[#047857] border border-[#059669]/30 px-1.5 py-0.2 rounded font-bold uppercase">
+                  LIVE MAINNET PLATFORM
                 </span>
               </div>
               <p className="text-[11px] text-[#627d98]">
-                Instant User &amp; Admin access • +2347031252994
+                Firebase Zero-Trust Identity • +2347031252994
               </p>
             </div>
           </div>
@@ -382,7 +402,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
                 : 'text-[#486581] hover:text-[#0c2340]'
             }`}
           >
-            ⚡ 1-Click Easy Access
+            🔐 Google SSO &amp; Paper Guest
           </button>
           <button
             onClick={() => setActiveTab('email')}
@@ -402,14 +422,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
           </div>
         )}
 
-        {/* TAB 1: 1-Click Instant Access */}
+        {/* TAB 1: Firebase SSO & Verified Admin / Paper Guest */}
         {activeTab === 'quick' && (
           <div className="p-5 space-y-3 text-xs">
             <p className="text-[11px] text-[#486581] leading-relaxed">
-              Select your role for immediate, hassle-free entry into the application:
+              Sign in with Google for persistent Firestore history and live permissions, or launch an isolated Paper Simulation guest session:
             </p>
 
-            {/* Quick Admin Button */}
+            {/* Primary Google Sign-In Button */}
+            <button
+              id="google-login-btn"
+              onClick={handleGoogleSignIn}
+              disabled={isLoading}
+              className="w-full p-3 bg-white hover:bg-[#f0f9ff] border-2 border-[#0284c7] rounded-[4px] text-left transition-all cursor-pointer flex items-center justify-center gap-2.5 shadow-xs font-sans text-xs font-bold text-[#0c2340]"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3.03h3.88c2.27-2.09 3.66-5.17 3.66-9.12z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.03c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.26v3.13C3.26 21.36 7.35 24 12 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.28 14.29c-.25-.72-.38-1.49-.38-2.29s.13-1.57.38-2.29V6.58H1.26C.46 8.17 0 9.98 0 12s.46 3.83 1.26 5.42l4.02-3.13z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.35 0 3.26 2.64 1.26 6.58l4.02 3.13c.95-2.83 3.6-4.96 6.72-4.96z"
+                />
+              </svg>
+              <span>Continue with Google (Live Account)</span>
+            </button>
+
+            {/* Verified Admin Google Auth Button */}
             <button
               id="quick-login-admin-btn"
               onClick={handleQuickAdminLogin}
@@ -422,13 +470,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
                 </div>
                 <div>
                   <div className="font-bold text-[#b45309] text-xs flex items-center gap-1.5">
-                    <span>Sign In as Admin</span>
+                    <span>Verified Admin Sign-In</span>
                     <span className="text-[9px] bg-[#d97706] text-white px-1.5 py-0.2 rounded font-bold">
-                      SUPREME POWER
+                      FIREBASE SSO
                     </span>
                   </div>
                   <div className="text-[10px] text-[#78350f] mt-0.5">
-                    Approve, suspend, or delete users & oversee treasury
+                    Requires verified boluxscryptoworld@gmail.com account
                   </div>
                 </div>
               </div>
@@ -437,12 +485,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
               </span>
             </button>
 
-            {/* Quick Trader Button */}
+            {/* Guest Trader Paper Simulation Button */}
             <button
               id="quick-login-trader-btn"
               onClick={() => handleQuickTraderLogin('Trader')}
               disabled={isLoading}
-              className="w-full p-3.5 bg-[#ecfdf5] hover:bg-[#d1fae5] border border-[#10b981] rounded-[4px] text-left transition-all cursor-pointer flex items-center justify-between group shadow-xs"
+              className="w-full p-3 bg-[#ecfdf5] hover:bg-[#d1fae5] border border-[#10b981] rounded-[4px] text-left transition-all cursor-pointer flex items-center justify-between group shadow-xs"
             >
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-[4px] bg-[#059669] text-white flex items-center justify-center shadow-xs">
@@ -450,13 +498,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
                 </div>
                 <div>
                   <div className="font-bold text-[#047857] text-xs flex items-center gap-1.5">
-                    <span>Sign In as Trader / User</span>
+                    <span>Guest Trader (Paper Mode)</span>
                     <span className="text-[9px] bg-[#059669] text-white px-1.5 py-0.2 rounded font-bold">
-                      75% SPLIT
+                      SIMULATION
                     </span>
                   </div>
                   <div className="text-[10px] text-[#065f46] mt-0.5">
-                    Execute flash-loans & run autonomous AI decision engine
+                    Explore live DEX quotes &amp; run paper strategy simulations
                   </div>
                 </div>
               </div>
@@ -464,36 +512,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, defaultRo
                 →
               </span>
             </button>
-
-            {/* Google Sign-In Button */}
-            <div className="pt-1 border-t border-[#e1edf9]">
-              <button
-                id="google-login-btn"
-                onClick={handleGoogleSignIn}
-                disabled={isLoading}
-                className="w-full p-2.5 bg-white hover:bg-[#f8fafc] border border-[#cbd5e1] rounded-[4px] text-left transition-all cursor-pointer flex items-center justify-center gap-2.5 shadow-2xs font-sans text-xs font-medium text-[#334155]"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3.03h3.88c2.27-2.09 3.66-5.17 3.66-9.12z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.03c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.26v3.13C3.26 21.36 7.35 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.29c-.25-.72-.38-1.49-.38-2.29s.13-1.57.38-2.29V6.58H1.26C.46 8.17 0 9.98 0 12s.46 3.83 1.26 5.42l4.02-3.13z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.35 0 3.26 2.64 1.26 6.58l4.02 3.13c.95-2.83 3.6-4.96 6.72-4.96z"
-                  />
-                </svg>
-                <span>Continue with Google</span>
-              </button>
-            </div>
 
             {/* Quick Quant Fund Button */}
             <button

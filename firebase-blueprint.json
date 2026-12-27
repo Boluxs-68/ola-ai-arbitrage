@@ -70,6 +70,9 @@
         "effectiveGasPriceGwei": { "type": "number" },
         "isSimultaneousBatch": { "type": "boolean" },
         "batchGroupId": { "type": "string", "maxLength": 64 },
+        "executionMode": { "type": "string", "enum": ["MAINNET_LIVE", "PAPER_SIMULATION"] },
+        "isSimulated": { "type": "boolean" },
+        "verifiedOnChain": { "type": "boolean" },
         "status": { "type": "string", "enum": ["SUCCESS", "REVERTED_SAFE", "FAILED", "PENDING"] },
         "timestamp": { "type": "number" }
       },
@@ -174,6 +177,47 @@
         "createdAt": { "type": "number" }
       },
       "required": ["id", "contractVersion", "networkId", "auditorUid", "rulesVerified", "passedChecks", "totalChecks", "proofHash", "createdAt"]
+    },
+    "UserSettings": {
+      "title": "User Execution Settings",
+      "description": "Per-user flash-loan execution limits, notification webhooks, gas tuning, and enabled chains",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "theme": { "type": "string", "enum": ["dark", "light", "system"] },
+        "minTradeSizeUsd": { "type": "number" },
+        "maxLoanSizeUsd": { "type": "number" },
+        "maxSlippagePercent": { "type": "number" },
+        "minNetProfitUsd": { "type": "number" },
+        "maxGasPriceGwei": { "type": "number" },
+        "autoExecute": { "type": "boolean" },
+        "privateRelayOnly": { "type": "boolean" },
+        "soundAlerts": { "type": "boolean" },
+        "telegramAlerts": { "type": "boolean" },
+        "telegramChatId": { "type": "string", "maxLength": 64 },
+        "emergencyStop": { "type": "boolean" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "minTradeSizeUsd", "maxLoanSizeUsd", "updatedAt"]
+    },
+    "DeployedContractBinding": {
+      "title": "Verified Deployed Smart Contract Binding",
+      "description": "Verified on-chain BoluxsFlashArbitrageEngineV4 / Solana program binding scoped to user and network",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "networkId": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 128 },
+        "verifiedOnChain": { "type": "boolean" },
+        "bytecodeBytes": { "type": "number" },
+        "blockNumber": { "type": "number" },
+        "codeHash": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "number" },
+        "explorerUrl": { "type": "string", "maxLength": 256 }
+      },
+      "required": ["id", "userId", "networkId", "address", "verifiedOnChain", "verifiedAt"]
     }
   },
   "firestore": {
@@ -208,6 +252,14 @@
     "/deployment_audits/{auditId}": {
       "schema": "DeploymentAuditRecord",
       "description": "Immutable admin-recorded smart contract and deployment rule verification audits"
+    },
+    "/user_settings/{userId}": {
+      "schema": "UserSettings",
+      "description": "User-scoped execution policies, Telegram chat alerts, and network preferences"
+    },
+    "/deployed_contracts/{bindingId}": {
+      "schema": "DeployedContractBinding",
+      "description": "On-chain verified V4 smart contract bindings isolated by owner userId or Admin"
     }
   }
 }

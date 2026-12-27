@@ -146,7 +146,7 @@ export const AutoTradeActivationModal: React.FC<AutoTradeActivationModalProps> =
             </div>
             <div className="p-2.5 rounded-[4px] bg-[#1e293b]/70 border border-[#10b981]/30">
               <span className="text-[10px] text-[#87a3c4] block uppercase">Min Profit Target</span>
-              <span className="text-sm font-bold text-[#34d399] tabular-nums">&ge; 0.8% / $200+</span>
+              <span className="text-sm font-bold text-[#34d399] tabular-nums">&ge; 0.08% / $20+</span>
               <span className="text-[9px] text-[#34d399] block">Net Per Unit Trade</span>
             </div>
             <div className="p-2.5 rounded-[4px] bg-[#1e293b]/70 border border-[#fbbf24]/30">

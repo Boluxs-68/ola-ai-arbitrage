@@ -89,6 +89,11 @@ export const TradeTerminal: React.FC = () => {
     toggleAutoTrade,
     setIsAutoTradeModalOpen,
     addToast,
+    executionMode,
+    setExecutionMode,
+    deployedContracts,
+    fetchLiveDexOpportunities,
+    isFetchingLiveQuotes,
   } = useApp();
 
   const [filterChain, setFilterChain] = useState<string>('ALL');
@@ -304,7 +309,7 @@ export const TradeTerminal: React.FC = () => {
           (o) =>
             o.networkId === net.id &&
             o.loanAmountUsd >= 25000 &&
-            o.netProfitUsd >= Number((o.loanAmountUsd * 0.008).toFixed(2))
+            o.netProfitUsd >= Number((o.loanAmountUsd * 0.0008).toFixed(2))
         )
         .sort((a, b) => b.netProfitUsd - a.netProfitUsd);
       return {
@@ -341,10 +346,13 @@ export const TradeTerminal: React.FC = () => {
 
   const handleTriggerSimultaneousBatch = async () => {
     if (activeSimulOpps.length === 0) return;
+    setSimulBatchResult(null);
     setIsSimulModalOpen(true);
     const result = await executeSimultaneousMultiChainTrades(activeSimulOpps.map((o) => o.id));
     if (result) {
       setSimulBatchResult(result);
+    } else {
+      setIsSimulModalOpen(false);
     }
   };
 
@@ -354,13 +362,15 @@ export const TradeTerminal: React.FC = () => {
       <div className="bg-[#0f0f11] border border-[#222224] rounded-[4px] p-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono tabular-nums">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#00ff88] animate-ping"></span>
-            <span className="text-white font-bold text-sm tracking-tight">ENGINE: ACTIVE</span>
+            <span className={`w-2 h-2 rounded-full animate-ping ${executionMode === 'MAINNET_LIVE' ? 'bg-[#ef4444]' : 'bg-[#00ff88]'}`}></span>
+            <span className="text-white font-bold text-sm tracking-tight">
+              {executionMode === 'MAINNET_LIVE' ? 'MAINNET LIVE' : 'PAPER SIM'}
+            </span>
           </div>
           <span className="text-[#333338]">|</span>
           <span className="text-[#808080]">Min Loan/Trade/Chain: <span className="text-[#00ff88] font-bold">$25,000.00</span></span>
           <span className="text-[#333338]">|</span>
-          <span className="text-[#808080]">Min Profit Target: <span className="text-[#00d1ff] font-bold">0.8% ($200+)</span></span>
+          <span className="text-[#808080]">Min Profit Target: <span className="text-[#00d1ff] font-bold">0.08% ($20+)</span></span>
           <span className="text-[#333338]">|</span>
           <span className="text-[#808080]">
             Block Privacy:{' '}
@@ -465,7 +475,7 @@ export const TradeTerminal: React.FC = () => {
               <div className="flex flex-wrap items-center gap-3 mt-2 text-[10px] text-[#87a3c4] tabular-nums">
                 <span>Min Loan/Trade/Chain: <strong className="text-[#34d399]">$25,000 USD</strong></span>
                 <span>•</span>
-                <span>Profit Hurdle: <strong className="text-[#38bdf8]">&ge; 0.8% ($200+)</strong></span>
+                <span>Profit Hurdle: <strong className="text-[#38bdf8]">&ge; 0.08% ($20+)</strong></span>
                 <span>•</span>
                 <span>Auto Payout (75%): <strong className="text-[#fbbf24]">+{formatUsd(cloudTrading.totalUserPayoutUsd)}</strong></span>
                 <span>•</span>
@@ -635,7 +645,7 @@ export const TradeTerminal: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-[#9ca3af]">
-                Dispatch multiple simultaneous trades across multiple blockchains concurrently ($25,000+ / 0.8%+ target), encrypted against MEV bots and hidden from public block observers.
+                Dispatch multiple simultaneous trades across multiple blockchains concurrently ($25,000+ / 0.08%+ target), encrypted against MEV bots and hidden from public block observers.
               </p>
             </div>
           </div>
@@ -883,11 +893,22 @@ export const TradeTerminal: React.FC = () => {
         <div className="lg:col-span-8 bg-[#0f0f11] border border-[#222224] rounded-[4px] flex flex-col">
           {/* Header & Filter Controls */}
           <div className="p-3 border-b border-[#222224] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-white uppercase tracking-wider font-mono">Live Opportunities</h2>
               <span className="text-[9px] bg-[#00ff88]/10 text-[#00ff88] border border-[#00ff88]/30 px-1.5 py-0.2 rounded font-mono">
                 {filteredOpportunities.length} SIGNALS
               </span>
+              <button
+                type="button"
+                id="sync-live-dex-quotes-btn"
+                disabled={isFetchingLiveQuotes}
+                onClick={() => fetchLiveDexOpportunities(true)}
+                className="flex items-center gap-1 px-2 py-0.5 bg-[#0284c7]/15 hover:bg-[#0284c7]/25 border border-[#38bdf8]/40 text-[#38bdf8] rounded-[3px] text-[10px] font-mono font-bold uppercase cursor-pointer disabled:opacity-50"
+                title="Fetch fresh real-time mainnet DEX arbitrage spreads from /api/arbitrage/live-opportunities"
+              >
+                <RefreshCw className={`w-2.5 h-2.5 ${isFetchingLiveQuotes ? 'animate-spin' : ''}`} />
+                <span>{isFetchingLiveQuotes ? 'Syncing DEXs...' : 'Sync Live DEX Quotes'}</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2 text-xs font-mono">
@@ -963,6 +984,39 @@ export const TradeTerminal: React.FC = () => {
 
             {/* Live Terminal Log Feeds */}
             <div className="text-[11px] leading-relaxed space-y-1 mt-3 text-[#808080]">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1">
+                <span
+                  className={`text-[9px] px-1.5 py-0.5 rounded font-bold border ${
+                    selectedOpp?.quoteSource === 'LIVE_DEX_QUOTE'
+                      ? 'bg-[#00ff88]/15 text-[#00ff88] border-[#00ff88]/40'
+                      : 'bg-[#38bdf8]/15 text-[#38bdf8] border-[#38bdf8]/30'
+                  }`}
+                >
+                  {selectedOpp?.quoteSource === 'LIVE_DEX_QUOTE' ? 'LIVE DEX QUOTE' : 'PAPER STRATEGY'}
+                </span>
+                {selectedOpp && (() => {
+                  const bound = deployedContracts[selectedOpp.networkId];
+                  const isBound = Boolean(bound?.verifiedOnChain);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setIsDeployerModalOpen(true)}
+                      className={`text-[9px] px-1.5 py-0.5 rounded font-bold border cursor-pointer transition-colors ${
+                        isBound
+                          ? 'bg-[#10b981]/15 text-[#34d399] border-[#10b981]/40'
+                          : 'bg-[#f59e0b]/15 text-[#fbbf24] border-[#f59e0b]/40 hover:bg-[#f59e0b]/25'
+                      }`}
+                      title={
+                        isBound
+                          ? `Verified contract bound at ${bound?.address} (${bound?.bytecodeBytes} bytes)`
+                          : 'No verified V4 contract bound for this chain yet — click to deploy & bind'
+                      }
+                    >
+                      {isBound ? `BOUND ON-CHAIN (${bound?.address.slice(0, 6)}...)` : 'UNBOUND · DEPLOY / BIND →'}
+                    </button>
+                  );
+                })()}
+              </div>
               <div className="text-[#00d1ff]">
                 [SYSTEM] {selectedOpp ? getStrategyConfig(selectedOpp.strategyType, selectedOpp).name : 'Arbitrage Engine'}
               </div>
@@ -1371,19 +1425,24 @@ export const TradeTerminal: React.FC = () => {
                   await executeTrade(selectedOpp, selectedMevRelay);
                 }
               }}
-              className="btn-execute w-full py-2.5 text-center flex items-center justify-center gap-2 shadow-lg"
+              className={`btn-execute w-full py-2.5 text-center flex items-center justify-center gap-2 shadow-lg ${
+                executionMode === 'MAINNET_LIVE'
+                  ? '!bg-gradient-to-r !from-[#10b981] !to-[#059669] !text-white'
+                  : ''
+              }`}
             >
-              <Zap className="w-4 h-4 fill-black" />
-              <span>Execute Transaction</span>
+              <Zap className={`w-4 h-4 ${executionMode === 'MAINNET_LIVE' ? 'fill-white' : 'fill-black'}`} />
+              <span>
+                {executionMode === 'MAINNET_LIVE' ? 'Execute Live Mainnet Tx' : 'Simulate Paper Trade'}
+              </span>
             </button>
             <div className="text-[9px] text-center text-[#55555c] mt-2 uppercase tracking-wider font-mono">
-              Atomic Single-Block Bundle via {
-                selectedMevRelay === 'flashbots'
-                  ? 'Flashbots Protect Private RPC'
-                  : selectedMevRelay === 'bloxroute'
-                  ? 'BloXroute BDN Fast-Path'
-                  : 'Titan Builder Direct'
-              }
+              {executionMode === 'MAINNET_LIVE' ? 'Signed On-Chain Bundle via ' : 'Paper Simulation via '}
+              {selectedMevRelay === 'flashbots'
+                ? 'Flashbots Protect Private RPC'
+                : selectedMevRelay === 'bloxroute'
+                ? 'BloXroute BDN Fast-Path'
+                : 'Titan Builder Direct'}
             </div>
           </div>
         </div>

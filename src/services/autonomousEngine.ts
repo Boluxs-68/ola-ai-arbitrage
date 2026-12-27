@@ -84,7 +84,7 @@ class AutonomousEngine {
         confidenceScore: 97,
         projectedProfitUsd: 345.0,
         gasSavingsUsd: 28.50,
-        rationale: 'Stealth TEE Enclave verified 0 mempool leak. Balancer 0% fee vault ($25,000 borrow) yields +$345.00 (1.38% > 0.8% hurdle).',
+        rationale: 'Stealth TEE Enclave verified 0 mempool leak. Balancer 0% fee vault ($25,000 borrow) yields +$345.00 (1.38% > 0.08% hurdle).',
         executed: true,
         txHash: '0x8f2a1b9c7e4d6a53820f31c49b01da4e82f7c0a9e8b1d34c7a6e5b4f2c1d0e9a',
       },
@@ -108,9 +108,9 @@ class AutonomousEngine {
         tokenPair: 'PEPE -> WETH -> SHIB',
         action: 'SKIP_SLIPPAGE',
         confidenceScore: 62,
-        projectedProfitUsd: 140.0,
+        projectedProfitUsd: 14.0,
         gasSavingsUsd: 0,
-        rationale: 'Autonomous decision: Projected ROI 0.56% ($140) fails 0.8% ($200+) hurdle & public sandwich risk detected. Execution aborted without human input.',
+        rationale: 'Autonomous decision: Projected ROI 0.056% ($14) fails 0.08% ($20+) hurdle & public sandwich risk detected. Execution aborted without human input.',
         executed: false,
       },
     ];
@@ -256,7 +256,7 @@ class AutonomousEngine {
       return;
     }
 
-    // Step 3: Candidates cleared all C1-C11 constraints (q_reconciled >= $25,000, net >= 0.8%, Stealth TEE Shield)
+    // Step 3: Candidates cleared all C1-C11 constraints (q_reconciled >= $25,000, net >= 0.08%, Stealth TEE Shield)
     this.state.currentCycleStatus = 'DRY_RUN_FORK';
     this.notify();
 

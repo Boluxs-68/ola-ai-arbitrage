@@ -1,15 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { getAvailableWallets, DetectedWalletInfo } from '../utils/web3Provider';
+import {
+  getAvailableWallets,
+  DetectedWalletInfo,
+  isValidEvmAddress,
+  isValidSolanaAddress,
+} from '../utils/web3Provider';
 import {
   AlertTriangle,
-  CheckCircle2,
   Download,
-  ExternalLink,
   KeyRound,
-  Lock,
+  Link2,
   RefreshCw,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   User,
@@ -25,19 +27,21 @@ interface WalletConnectModalProps {
 export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, onClose }) => {
   const {
     connectWallet,
-    wallet,
+    bindWatchAddress,
     userWallet,
     adminWallet,
     walletModalRole,
     setWalletModalRole,
-    activeRole,
     setActiveRole,
+    walletTokenBalances,
+    selectedNetwork,
   } = useApp();
 
   const [selectedRole, setSelectedRole] = useState<'User' | 'Admin'>(walletModalRole || 'User');
   const [wallets, setWallets] = useState<DetectedWalletInfo[]>([]);
   const [connectingType, setConnectingType] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [manualAddress, setManualAddress] = useState('');
 
   useEffect(() => {
     if (isOpen) {
@@ -57,13 +61,34 @@ export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, 
       setActiveRole(selectedRole);
       onClose();
     } catch (err: any) {
-      if (err.message === 'NO_WALLET_FOUND') {
-        setErrorMsg(`${w.name} was not detected. Please install the browser extension or open inside a Web3 browser.`);
+      if (err.message === 'NO_WALLET_FOUND' || err.message === 'NO_SOLANA_WALLET_FOUND') {
+        setErrorMsg(`${w.name} extension was not detected in this browser. Install ${w.name}, bind a watch/hardware address below, or use Paper Demo.`);
       } else if (err.code === 4001) {
         setErrorMsg('Connection request was rejected in your external wallet.');
       } else {
         setErrorMsg(err.message || 'Failed to connect external wallet.');
       }
+    } finally {
+      setConnectingType(null);
+    }
+  };
+
+  const handleBindManualAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = manualAddress.trim();
+    if (!isValidEvmAddress(cleaned) && !isValidSolanaAddress(cleaned)) {
+      setErrorMsg('Enter a valid 0x EVM address (42 hex chars) or Solana Base58 public key.');
+      return;
+    }
+    setConnectingType('WatchOnly');
+    setErrorMsg(null);
+    try {
+      await bindWatchAddress(cleaned, selectedRole);
+      setActiveRole(selectedRole);
+      setManualAddress('');
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not query on-chain balance for this address.');
     } finally {
       setConnectingType(null);
     }
@@ -91,7 +116,7 @@ export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, 
     >
       <div
         id="wallet-connect-modal-card"
-        className="relative max-w-lg w-full bg-[#ffffff] border border-[#cde0f3] rounded-[6px] shadow-2xl p-5 text-[#0c2340] flex flex-col space-y-4"
+        className="relative max-w-lg w-full bg-[#ffffff] border border-[#cde0f3] rounded-[6px] shadow-2xl p-5 text-[#0c2340] flex flex-col space-y-4 max-h-[90vh] overflow-y-auto"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#e1edf9] pb-3">
@@ -112,7 +137,7 @@ export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, 
               <p className="text-[10px] text-[#627d98]">
                 {isAdmin
                   ? 'Gnosis Safe Multisig & Governance Key (25% Admin Vault)'
-                  : 'Non-Custodial Web3 Handshake (75% Profit Payout & Gas)'}
+                  : 'Non-Custodial Web3 Signer (75% Profit Payout & Gas)'}
               </p>
             </div>
           </div>
@@ -182,66 +207,68 @@ export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, 
           )}
           <div className="space-y-1">
             <div className="font-bold uppercase tracking-tight text-[10px]">
-              {isAdmin
-                ? 'Admin Multisig Governance Privileges:'
-                : 'Trader Non-Custodial Safeguards:'}
+              {isAdmin ? 'Admin Multisig Governance Privileges:' : 'Mainnet Non-Custodial Safeguards:'}
             </div>
             <div className="text-[10px] leading-relaxed">
               {isAdmin
-                ? 'Connects the protocol treasury & operator key. Authorizes 25% performance fee distributions, global circuit breakers, and private MEV relayer priority nonces.'
-                : 'Your external wallet (MetaMask, Rabby, Coinbase, etc.) authorizes atomic flash swaps and directly receives the 75% net profit share upon execution.'}
+                ? 'Connects the protocol treasury & operator key. Authorizes 25% performance fee distributions and global circuit breakers.'
+                : 'Connecting MetaMask, Rabby, Coinbase, or Phantom unlocks Mainnet Live signing & live native + ERC-20 balance tracking.'}
             </div>
           </div>
         </div>
 
-        {/* Currently Connected Summary if any */}
+        {/* Currently Connected Summary */}
         {targetWallet.isConnected && (
-          <div className="bg-[#f4f8fd] border border-[#cde0f3] p-2.5 rounded-[4px] flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#059669]" />
-              <span className="text-[11px] text-[#627d98]">Current {selectedRole} Wallet:</span>
-              <span className="font-bold text-[#0c2340] text-[11px] truncate max-w-[160px]">
-                {targetWallet.address.slice(0, 6)}...{targetWallet.address.slice(-4)}
+          <div className="bg-[#f4f8fd] border border-[#cde0f3] p-2.5 rounded-[4px] space-y-1.5 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className={`w-2 h-2 rounded-full ${targetWallet.isExternal ? 'bg-[#059669]' : 'bg-[#d97706]'}`} />
+                <span className="text-[11px] text-[#627d98]">Current {selectedRole}:</span>
+                <span className="font-bold text-[#0c2340] text-[11px] truncate max-w-[170px]">
+                  {targetWallet.address.slice(0, 6)}...{targetWallet.address.slice(-4)}
+                </span>
+              </div>
+              <span
+                className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                  targetWallet.isExternal ? 'bg-[#059669]/15 text-[#047857]' : 'bg-[#d97706]/15 text-[#b45309]'
+                }`}
+              >
+                {targetWallet.walletType || 'Connected'}
               </span>
             </div>
-            <span
-              className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold ${
-                isAdmin ? 'bg-[#d97706]/15 text-[#b45309]' : 'bg-[#059669]/15 text-[#047857]'
-              }`}
-            >
-              {targetWallet.walletType || 'Connected'}
-            </span>
+            {walletTokenBalances.length > 0 && !isAdmin && (
+              <div className="flex flex-wrap gap-2 pt-1 border-t border-[#e1edf9] text-[10px] text-[#486581]">
+                <span className="font-bold text-[#0c2340]">
+                  {selectedNetwork.nativeCurrency.symbol}: {targetWallet.nativeBalance.toFixed(4)}
+                </span>
+                {walletTokenBalances.map((tb) => (
+                  <span key={`${tb.networkId}-${tb.symbol}`}>
+                    • {tb.symbol}: <strong>{tb.balance.toFixed(2)}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Error Alert with Quick Action */}
+        {/* Error Alert */}
         {errorMsg && (
           <div className="bg-[#fef2f2] border border-[#fecaca] rounded-[4px] p-3 flex flex-col gap-2 text-[11px] text-[#991b1b]">
             <div className="flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 text-[#dc2626] mt-0.5" />
               <div className="leading-relaxed flex-1">{errorMsg}</div>
             </div>
-            <div className="flex items-center gap-2 pt-1 border-t border-[#fee2e2]">
-              <button
-                type="button"
-                onClick={handleConnectSandbox}
-                className="px-2.5 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded-[3px] text-[10px] font-bold uppercase transition-colors cursor-pointer flex items-center gap-1"
-              >
-                <Zap className="w-3 h-3" />
-                <span>Use Sandbox Demo Wallet (1-Click)</span>
-              </button>
-            </div>
           </div>
         )}
 
-        {/* Detected EVM Wallets List */}
+        {/* Detected EVM & Solana Wallets List */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-[10px] font-bold text-[#627d98] uppercase tracking-wider">
             <span>Detected Browser Web3 Wallets</span>
-            <span className="text-[9px] text-[#0284c7] font-semibold">EIP-1193 Standard</span>
+            <span className="text-[9px] text-[#0284c7] font-semibold">EIP-1193 &amp; Solana Standard</span>
           </div>
 
-          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+          <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
             {wallets.map((w) => (
               <div
                 key={w.id}
@@ -255,8 +282,6 @@ export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, 
                 onClick={() => {
                   if (w.isInstalled) {
                     handleConnect(w);
-                  } else {
-                    handleConnectSandbox();
                   }
                 }}
               >
@@ -271,12 +296,12 @@ export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, 
                         </span>
                       ) : (
                         <span className="text-[9px] bg-[#f1f5f9] text-[#64748b] border border-[#cbd5e1] px-1 py-0 rounded-[2px] font-mono">
-                          NOT FOUND
+                          NOT INSTALLED
                         </span>
                       )}
                     </div>
                     <div className="text-[10px] text-[#627d98]">
-                      {w.isInstalled ? `Connect as ${selectedRole} external key` : 'Click to connect simulated demo wallet'}
+                      {w.isInstalled ? `Connect live ${w.chainFamily || 'EVM'} signer` : `Install ${w.name} extension for mainnet signing`}
                     </div>
                   </div>
                 </div>
@@ -292,36 +317,19 @@ export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, 
                           : 'bg-[#0284c7]/10 hover:bg-[#0284c7]/20 text-[#0284c7] border border-[#0284c7]/40'
                       }`}
                     >
-                      {connectingType === w.id ? (
-                        <RefreshCw className="w-3 h-3 animate-spin" />
-                      ) : (
-                        `Connect`
-                      )}
+                      {connectingType === w.id ? <RefreshCw className="w-3 h-3 animate-spin" /> : 'Connect'}
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleConnectSandbox();
-                        }}
-                        className="px-2 py-1 bg-[#0284c7]/10 hover:bg-[#0284c7]/20 text-[#0284c7] border border-[#0284c7]/30 rounded-[3px] text-[10px] font-bold uppercase flex items-center gap-1 cursor-pointer"
-                      >
-                        <Zap className="w-2.5 h-2.5" />
-                        <span>Demo</span>
-                      </button>
-                      <a
-                        href={w.downloadUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2 py-1 bg-[#edf4fc] hover:bg-[#e0effd] text-[#627d98] hover:text-[#0c2340] border border-[#cde0f3] rounded-[3px] text-[10px] font-semibold flex items-center gap-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Download className="w-2.5 h-2.5" />
-                        <span>Install</span>
-                      </a>
-                    </div>
+                    <a
+                      href={w.downloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 bg-[#edf4fc] hover:bg-[#e0effd] text-[#0284c7] border border-[#cde0f3] rounded-[3px] text-[10px] font-semibold flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Download className="w-2.5 h-2.5" />
+                      <span>Install</span>
+                    </a>
                   )}
                 </div>
               </div>
@@ -329,21 +337,46 @@ export const WalletConnectModal: React.FC<WalletConnectModalProps> = ({ isOpen, 
           </div>
         </div>
 
-        {/* Sandbox Simulation Mode Option */}
+        {/* Manual / Watch / Hardware Public Address Binding */}
+        <form onSubmit={handleBindManualAddress} className="space-y-1.5 border-t border-[#e1edf9] pt-3">
+          <label className="block text-[10px] font-bold text-[#627d98] uppercase tracking-wider">
+            Bind Hardware / Multisig / Watch Public Address (Live On-Chain Balances)
+          </label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={manualAddress}
+              onChange={(e) => setManualAddress(e.target.value)}
+              placeholder="0x... EVM or Solana public address"
+              className="flex-1 bg-[#f4f8fd] border border-[#cde0f3] rounded-[3px] px-2.5 py-1.5 text-[11px] text-[#0c2340] focus:outline-none focus:border-[#0284c7]"
+            />
+            <button
+              type="submit"
+              disabled={connectingType === 'WatchOnly'}
+              className="px-3 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded-[3px] text-[10px] font-bold uppercase flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <Link2 className="w-3 h-3" />
+              <span>{connectingType === 'WatchOnly' ? 'Loading...' : 'Bind'}</span>
+            </button>
+          </div>
+        </form>
+
+        {/* Paper Sandbox Mode Option */}
         <div className="pt-2 border-t border-[#e1edf9] space-y-1.5 bg-[#f4f8fd] -mx-5 -mb-5 p-4 rounded-b-[6px]">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] text-[#627d98] font-bold uppercase">Sandbox Simulation Mode</span>
+            <span className="text-[10px] text-[#627d98] font-bold uppercase">Paper Simulation Wallet (Testnet Demo)</span>
             <button
+              type="button"
               onClick={handleConnectSandbox}
               disabled={connectingType === 'Sandbox'}
               className="text-xs text-[#0284c7] hover:underline cursor-pointer flex items-center gap-1 font-bold"
             >
               <Zap className="w-3.5 h-3.5 fill-[#0284c7]" />
-              <span>Connect {selectedRole} Sandbox Account</span>
+              <span>Use {selectedRole} Paper Wallet</span>
             </button>
           </div>
           <p className="text-[10px] text-[#627d98] leading-relaxed">
-            Pre-funded virtual balances on all 7 EVM chains for testing flash loans and atomic execution without real gas.
+            Virtual balances for paper simulation only. Switch to an installed Web3 wallet above when executing on Mainnet Live.
           </p>
         </div>
       </div>

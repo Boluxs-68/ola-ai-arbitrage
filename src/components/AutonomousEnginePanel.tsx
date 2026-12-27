@@ -215,7 +215,7 @@ export const AutonomousEnginePanel: React.FC = () => {
               </div>
               <p className="text-[11px] text-[#627d98] mt-1 max-w-3xl leading-relaxed">
                 Risk-first decision optimizer executing multiple simultaneous trades across multiple blockchains with a{' '}
-                <strong className="text-[#0c2340]">$25,000/trade/blockchain floor</strong>, 0.8% ($200+) minimum net profit target, and Confidential TEE Enclave block privacy.
+                <strong className="text-[#0c2340]">$25,000/trade/blockchain floor</strong>, 0.08% ($20+) minimum net profit target, and Confidential TEE Enclave block privacy.
               </p>
             </div>
           </div>
@@ -271,12 +271,12 @@ export const AutonomousEnginePanel: React.FC = () => {
           <div className="bg-[#f8fafc] border border-[#cde0f3] rounded-[4px] p-2.5">
             <div className="flex items-center justify-between text-[10px] text-[#627d98] uppercase">
               <span>C3 Profit Target</span>
-              <span className="text-[#047857] font-bold">≥0.8%</span>
+              <span className="text-[#047857] font-bold">≥0.08%</span>
             </div>
             <div className="text-sm font-bold text-[#047857] mt-0.5">
-              ${v2Config.minNetProfitUsd.toLocaleString()} (80 bps)
+              ${v2Config.minNetProfitUsd.toLocaleString()} (8 bps)
             </div>
-            <div className="text-[9px] text-[#627d98]">Min 0.8% ($200+ on $25k)</div>
+            <div className="text-[9px] text-[#627d98]">Min 0.08% ($20+ on $25k)</div>
           </div>
 
           <div className="bg-[#f8fafc] border border-[#cde0f3] rounded-[4px] p-2.5">
@@ -667,7 +667,7 @@ export const AutonomousEnginePanel: React.FC = () => {
                 P(q*) = [ m_t * (1 + fee_flash) ] / (1 - fee_swap)
               </div>
               <p className="text-[#627d98] text-[10px]">
-                The sizing model searches from <strong>${v2Config.minBorrowUsd.toLocaleString()}</strong> to 2.0% of pool depth. If unconstrained optimal size q* is less than $25,000, it evaluates profitability at the mandated floor with a 15% safety margin. If negative or below 0.8% hurdle, it aborts immediately.
+                The sizing model searches from <strong>${v2Config.minBorrowUsd.toLocaleString()}</strong> to 2.0% of pool depth. If unconstrained optimal size q* is less than $25,000, it evaluates profitability at the mandated floor with a 15% safety margin. If negative or below 0.08% hurdle, it aborts immediately.
               </p>
             </div>
 
@@ -946,15 +946,15 @@ export const AutonomousEnginePanel: React.FC = () => {
               </div>
               <input
                 type="number"
-                min={200}
+                min={20}
                 max={5000}
-                step={50}
+                step={5}
                 value={v2Config.minNetProfitUsd}
                 onChange={(e) => handleUpdateV2Config({ minNetProfitUsd: Number(e.target.value) })}
                 className="w-full p-2 bg-white border border-[#cde0f3] rounded font-mono text-xs"
               />
               <p className="text-[10px] text-[#627d98]">
-                Combined with 0.8% (80 bps) scaled hurdle: max($200, 0.8% of loan amount).
+                Combined with 0.08% (8 bps) scaled hurdle: max($20, 0.08% of loan amount).
               </p>
             </div>
 

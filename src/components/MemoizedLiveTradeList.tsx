@@ -53,7 +53,16 @@ export const MemoizedOpportunityRow = memo<OpportunityRowProps>(
         {/* Execution Route */}
         <div className="col-span-4 pr-2">
           <div className="flex items-center gap-1.5 font-semibold text-white truncate text-[11px]">
-            <span>{opp.tokenPair}</span>
+            <span className="truncate">{opp.tokenPair}</span>
+            {opp.quoteSource === 'LIVE_DEX_QUOTE' ? (
+              <span className="text-[8px] px-1 py-0.2 rounded bg-[#00ff88]/15 text-[#00ff88] border border-[#00ff88]/40 font-bold shrink-0">
+                LIVE QUOTE
+              </span>
+            ) : (
+              <span className="text-[8px] px-1 py-0.2 rounded bg-[#38bdf8]/15 text-[#38bdf8] border border-[#38bdf8]/30 font-bold shrink-0">
+                PAPER
+              </span>
+            )}
           </div>
           <div className="text-[10px] text-[#808080] truncate mt-0.5">
             <span className="text-[#00d1ff] font-semibold">{strategyLabel}</span>
@@ -96,7 +105,8 @@ export const MemoizedOpportunityRow = memo<OpportunityRowProps>(
     prev.opp.netProfitUsd === next.opp.netProfitUsd &&
     prev.opp.userPayoutUsd === next.opp.userPayoutUsd &&
     prev.opp.flashLoanProvider === next.opp.flashLoanProvider &&
-    prev.opp.strategyType === next.opp.strategyType
+    prev.opp.strategyType === next.opp.strategyType &&
+    prev.opp.quoteSource === next.opp.quoteSource
 );
 
 MemoizedOpportunityRow.displayName = 'MemoizedOpportunityRow';

@@ -28,7 +28,10 @@ import {
 } from 'lucide-react';
 
 export const LandingPage: React.FC = () => {
-  const { setActivePage, openWalletModal, wallet, opportunities, setIsRegisterModalOpen, openAuthModal, switchNetwork, selectedNetwork, addToast, toggleAutoTrade, cloudTrading } = useApp();
+  const { setActivePage, openWalletModal, wallet, opportunities, setIsRegisterModalOpen, openAuthModal, switchNetwork, selectedNetwork, addToast, toggleAutoTrade, cloudTrading, marketTickers, gasMetrics } = useApp();
+
+  const liveEthPriceUsd = marketTickers.ETH?.price || 2500;
+  const liveEthGasGwei = gasMetrics.ethereum?.baseFeeGwei || 18;
 
   // Interactive Live Simulator on Landing Page
   const [simLoanAmount, setSimLoanAmount] = useState<number>(25000);
@@ -39,8 +42,8 @@ export const LandingPage: React.FC = () => {
       loanAmountUsd: 25000,
       provider: 'balancer_vault',
       route: opportunities[0]?.route || [],
-      gasPriceGwei: 24,
-      nativeTokenPriceUsd: 3450,
+      gasPriceGwei: liveEthGasGwei,
+      nativeTokenPriceUsd: liveEthPriceUsd,
       networkId: 'ethereum',
     });
   });
@@ -49,25 +52,23 @@ export const LandingPage: React.FC = () => {
     const amountToUse = customAmount ?? simLoanAmount;
     const providerToUse = customProvider ?? simProvider;
     setIsSimulating(true);
-    setTimeout(() => {
-      const res = calculateRouteProfitability({
-        loanAmountUsd: amountToUse,
-        provider: providerToUse,
-        route: opportunities[0]?.route || [],
-        gasPriceGwei: 24,
-        nativeTokenPriceUsd: 3450,
-        networkId: 'ethereum',
+    const res = calculateRouteProfitability({
+      loanAmountUsd: amountToUse,
+      provider: providerToUse,
+      route: opportunities[0]?.route || [],
+      gasPriceGwei: liveEthGasGwei,
+      nativeTokenPriceUsd: liveEthPriceUsd,
+      networkId: 'ethereum',
+    });
+    setSimResult(res);
+    setIsSimulating(false);
+    if (showToast) {
+      addToast({
+        type: 'info',
+        title: 'PnL Simulation Updated',
+        message: `Calculated ${formatUsd(amountToUse)} flash loan via ${providerToUse.replace('_', ' ').toUpperCase()} at ${liveEthGasGwei} Gwei / $${liveEthPriceUsd.toLocaleString()} ETH: +${formatUsd(res.userPayoutUsd)} User Payout (75%).`,
       });
-      setSimResult(res);
-      setIsSimulating(false);
-      if (showToast) {
-        addToast({
-          type: 'info',
-          title: 'PnL Simulation Updated',
-          message: `Simulated ${formatUsd(amountToUse)} flash loan via ${providerToUse.replace('_', ' ').toUpperCase()}: +${formatUsd(res.userPayoutUsd)} User Payout (75%).`,
-        });
-      }
-    }, 200);
+    }
   };
 
   return (
@@ -83,8 +84,8 @@ export const LandingPage: React.FC = () => {
           <span className="text-[#9ec5eb]">|</span>
           <span className="text-[#627d98]">8 MAINNETS & WEBSOCKETS CONNECTED</span>
           <span className="text-[#9ec5eb]">|</span>
-          <span className="text-[#b45309] font-bold bg-[#fef3c7] px-2 py-0.5 rounded border border-[#fde68a]">
-            ★ VIRTUAL BUT REAL
+          <span className="text-[#047857] font-bold bg-[#ecfdf5] px-2 py-0.5 rounded border border-[#a7f3d0]">
+            ★ MAINNET + PAPER MODES
           </span>
         </div>
 
@@ -101,9 +102,9 @@ export const LandingPage: React.FC = () => {
             </p>
 
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#fef3c7]/60 border border-[#f59e0b]/40 rounded text-xs text-[#b45309] font-bold">
-                <span>Motto:</span>
-                <span className="tracking-wider uppercase">Virtual But Real</span>
+              <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#ecfdf5] border border-[#a7f3d0] rounded text-xs text-[#047857] font-bold">
+                <span>Engine:</span>
+                <span className="tracking-wider uppercase">Non-Custodial Atomic Execution</span>
               </div>
 
               <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1 bg-[#f0f9ff] border border-[#bae6fd] rounded text-xs text-[#0c2340]">
@@ -132,7 +133,7 @@ export const LandingPage: React.FC = () => {
             <div className="text-center font-mono mt-2.5">
               <div className="text-[11px] font-bold text-[#f0f7ff]">{COMPANY_NAME}</div>
               <div className="text-[10px] text-[#34d399] font-bold uppercase tracking-wider mt-0.5">
-                Virtual But Real
+                Multi-Chain Atomic MEV
               </div>
             </div>
           </div>
@@ -146,7 +147,7 @@ export const LandingPage: React.FC = () => {
           </div>
           <div className="bg-[#f4f8fd] border border-[#cde0f3] rounded-[4px] p-3">
             <div className="text-[10px] text-[#627d98] uppercase font-semibold">Profit Target</div>
-            <div className="text-lg font-bold text-[#047857] mt-0.5 tabular-nums">&ge; 0.8% ($200+)</div>
+            <div className="text-lg font-bold text-[#047857] mt-0.5 tabular-nums">&ge; 0.08% ($20+)</div>
           </div>
           <div className="bg-[#f4f8fd] border border-[#cde0f3] rounded-[4px] p-3">
             <div className="text-[10px] text-[#627d98] uppercase font-semibold">Profit Split</div>
@@ -255,7 +256,7 @@ export const LandingPage: React.FC = () => {
             </p>
           </div>
           <span className="status-chip-info text-[10px] px-2 py-0.5 rounded-[2px] font-bold">
-            FLOOR: $25,000 / TRADE / CHAIN (0.8%+ TARGET)
+            FLOOR: $25,000 / TRADE / CHAIN (0.08%+ TARGET)
           </span>
         </div>
 
@@ -282,8 +283,8 @@ export const LandingPage: React.FC = () => {
                       loanAmountUsd: val,
                       provider: simProvider,
                       route: opportunities[0]?.route || [],
-                      gasPriceGwei: 24,
-                      nativeTokenPriceUsd: 3450,
+                      gasPriceGwei: liveEthGasGwei,
+                      nativeTokenPriceUsd: liveEthPriceUsd,
                       networkId: 'ethereum',
                     })
                   );

@@ -29,7 +29,15 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { AdminBudgetAlert, GcpBudgetStatus, PlatformUser, TradeExecutionRecord } from '../types';
+import {
+  AdminBudgetAlert,
+  DeployedContractRecord,
+  GcpBudgetStatus,
+  NetworkId,
+  PlatformUser,
+  TradeExecutionRecord,
+  UserSettingsState,
+} from '../types';
 
 // Silence internal Firestore WebChannel 10s fallback errors in iframe/proxy environments
 try {
@@ -244,9 +252,22 @@ export async function updateUserStatusInFirestore(
       await setDoc(
         docRef,
         {
-          ...fullUser,
-          status,
+          id: fullUser.id.slice(0, 128),
+          username: (fullUser.username || 'Trader').slice(0, 64),
+          email: (fullUser.email || '').slice(0, 128),
+          walletAddress: (fullUser.walletAddress || '').slice(0, 64),
           role: role || fullUser.role,
+          status,
+          kycStatus: fullUser.kycStatus || 'NOT_REQUIRED',
+          registeredAt: fullUser.registeredAt || Date.now(),
+          lastActiveAt: fullUser.lastActiveAt || Date.now(),
+          totalVolumeUsd: Math.max(0, Number(fullUser.totalVolumeUsd || 0)),
+          totalNetProfitUsd: Number(fullUser.totalNetProfitUsd || 0),
+          totalProfitUsd: Number(fullUser.totalProfitUsd || 0),
+          totalAdminFeesGeneratedUsd: Math.max(0, Number(fullUser.totalAdminFeesGeneratedUsd || 0)),
+          executionCount: Math.max(0, Number(fullUser.executionCount || 0)),
+          successfulTrades: Math.max(0, Number(fullUser.successfulTrades || 0)),
+          revertedTrades: Math.max(0, Number(fullUser.revertedTrades || 0)),
           updatedAt: Date.now(),
         },
         { merge: true }
@@ -329,13 +350,47 @@ export async function saveExecutionToFirestore(record: TradeExecutionRecord, use
   if (!auth.currentUser) {
     return;
   }
-  const effectiveUserId = auth.currentUser.uid || userId;
+  const effectiveUserId = (auth.currentUser.uid || userId).slice(0, 128);
   try {
     const docRef = doc(db, 'executions', record.id);
-    await setDoc(docRef, {
-      ...record,
+    const payload: Record<string, any> = {
+      id: record.id.slice(0, 128),
       userId: effectiveUserId,
-    });
+      txHash: (record.txHash || '').slice(0, 128),
+      networkId: String(record.networkId).slice(0, 32),
+      loanToken: (record.loanToken || 'USDC').slice(0, 32),
+      loanAmountUsd: Math.max(0, Number(record.loanAmountUsd || 0)),
+      provider: String(record.provider || 'aave_v3').slice(0, 64),
+      routeSummary: (record.routeSummary || '').slice(0, 256),
+      grossProfitUsd: Number(record.grossProfitUsd || 0),
+      loanFeeUsd: Math.max(0, Number(record.loanFeeUsd || 0)),
+      dexFeesUsd: Math.max(0, Number(record.dexFeesUsd || 0)),
+      gasCostUsd: Math.max(0, Number(record.gasCostUsd || 0)),
+      netProfitUsd: Number(record.netProfitUsd || 0),
+      userPayoutUsd: Number(record.userPayoutUsd || 0),
+      adminFeeUsd: Math.max(0, Number(record.adminFeeUsd || 0)),
+      status: record.status,
+      blockNumber: Math.max(0, Number(record.blockNumber || 0)),
+      executionLatencyMs: Math.max(0, Number(record.executionLatencyMs || 0)),
+      relayUsed: (record.relayUsed || 'Flashbots Protect').slice(0, 256),
+      gasUsed: Math.max(0, Number(record.gasUsed || 0)),
+      effectiveGasPriceGwei: Math.max(0, Number(record.effectiveGasPriceGwei || 0)),
+      timestamp: record.timestamp || Date.now(),
+    };
+    if (record.strategyType) payload.strategyType = String(record.strategyType).slice(0, 64);
+    if (record.complexityTier) payload.complexityTier = record.complexityTier;
+    if (record.gasSavedUsd !== undefined) payload.gasSavedUsd = Math.max(0, Number(record.gasSavedUsd || 0));
+    if (record.profitPercent !== undefined) payload.profitPercent = Number(record.profitPercent || 0);
+    if (record.isSimultaneousBatch !== undefined) payload.isSimultaneousBatch = Boolean(record.isSimultaneousBatch);
+    if (record.batchGroupId) payload.batchGroupId = String(record.batchGroupId).slice(0, 64);
+    if (Array.isArray(record.chainsInBatch)) payload.chainsInBatch = record.chainsInBatch.slice(0, 16);
+    if (Array.isArray(record.syndicatedProviders)) payload.syndicatedProviders = record.syndicatedProviders.slice(0, 8);
+    if (record.stealthShield) payload.stealthShield = record.stealthShield;
+    if (record.executionMode) payload.executionMode = record.executionMode;
+    if (record.isSimulated !== undefined) payload.isSimulated = Boolean(record.isSimulated);
+    if (record.verifiedOnChain !== undefined) payload.verifiedOnChain = Boolean(record.verifiedOnChain);
+
+    await setDoc(docRef, payload);
   } catch (err: any) {
     if (err?.code === 'permission-denied') {
       handleFirestoreError(err, OperationType.WRITE, path);
@@ -344,16 +399,17 @@ export async function saveExecutionToFirestore(record: TradeExecutionRecord, use
   }
 }
 
-export async function fetchExecutionsFromFirestore(): Promise<TradeExecutionRecord[]> {
+export async function fetchExecutionsFromFirestore(maxResults: number = 50): Promise<TradeExecutionRecord[]> {
   const path = 'executions';
   if (!auth.currentUser) {
     return [];
   }
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(maxResults || 50)));
   try {
     const colRef = collection(db, path);
     const q = isClientAdminSession()
-      ? query(colRef, orderBy('timestamp', 'desc'), limit(50))
-      : query(colRef, where('userId', '==', auth.currentUser.uid), orderBy('timestamp', 'desc'), limit(50));
+      ? query(colRef, orderBy('timestamp', 'desc'), limit(safeLimit))
+      : query(colRef, where('userId', '==', auth.currentUser.uid), orderBy('timestamp', 'desc'), limit(safeLimit));
     const snapshot = await getDocs(q);
     if (snapshot.empty) return [];
     return snapshot.docs.map((d) => d.data() as TradeExecutionRecord);
@@ -629,3 +685,132 @@ export async function fetchDeploymentAuditsFromFirestore(): Promise<DeploymentAu
     return [];
   }
 }
+
+// ==========================================
+// USER SETTINGS & DEPLOYED CONTRACT BINDINGS
+// ==========================================
+
+export async function saveUserSettingsToFirestore(settings: UserSettingsState): Promise<void> {
+  if (!auth.currentUser) {
+    return;
+  }
+  const uid = auth.currentUser.uid.slice(0, 128);
+  const path = `user_settings/${uid}`;
+  try {
+    const docRef = doc(db, 'user_settings', uid);
+    const payload: Record<string, any> = {
+      id: uid,
+      userId: uid,
+      theme: settings.theme || 'dark',
+      minTradeSizeUsd: Math.max(25000, Number(settings.minTradeSizeUsd || 25000)),
+      maxLoanSizeUsd: Math.max(25000, Number(settings.maxLoanSizeUsd || 5000000)),
+      maxSlippagePercent: Math.max(0, Math.min(10, Number(settings.maxSlippagePercent ?? 0.2))),
+      minNetProfitUsd: Math.max(0, Number(settings.minNetProfitUsd ?? 20)),
+      maxGasPriceGwei: Math.max(0, Number(settings.maxGasPriceGwei ?? 60)),
+      autoExecute: Boolean(settings.autoExecute),
+      enabledNetworks: settings.enabledNetworks || {},
+      preferredProviders: settings.preferredProviders || {},
+      privateRelayOnly: true,
+      soundAlerts: Boolean(settings.soundAlerts),
+      telegramAlerts: Boolean(settings.telegramAlerts),
+      emergencyStop: Boolean(settings.emergencyStop),
+      gasOptimization: settings.gasOptimization || {},
+      stealthProtection: settings.stealthProtection || {},
+      updatedAt: Date.now(),
+    };
+    if (typeof settings.telegramChatId === 'string') {
+      payload.telegramChatId = settings.telegramChatId.trim().slice(0, 64);
+    }
+    await setDoc(docRef, payload, { merge: true });
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+    console.warn('Failed to save user settings to Firestore:', err);
+  }
+}
+
+export async function fetchUserSettingsFromFirestore(): Promise<Partial<UserSettingsState> | null> {
+  if (!auth.currentUser) {
+    return null;
+  }
+  const uid = auth.currentUser.uid.slice(0, 128);
+  const path = `user_settings/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'user_settings', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as Partial<UserSettingsState>;
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      console.warn('Permission denied reading user_settings from Firestore');
+      return null;
+    }
+    console.warn(`Failed to fetch ${path}:`, err);
+    return null;
+  }
+}
+
+export async function saveDeployedContractToFirestore(record: DeployedContractRecord): Promise<void> {
+  if (!auth.currentUser) {
+    return;
+  }
+  const uid = auth.currentUser.uid.slice(0, 128);
+  const safeNet = String(record.networkId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  const bindingId = `${uid}_${safeNet}`.slice(0, 128);
+  const path = `deployed_contracts/${bindingId}`;
+  try {
+    const payload: Record<string, any> = {
+      id: bindingId,
+      userId: uid,
+      networkId: safeNet,
+      address: String(record.address).slice(0, 128),
+      verifiedOnChain: Boolean(record.verifiedOnChain),
+      bytecodeBytes: Math.max(0, Number(record.bytecodeBytes || 0)),
+      blockNumber: Math.max(0, Number(record.blockNumber || 0)),
+      verifiedAt: record.verifiedAt || Date.now(),
+    };
+    if (record.codeHash) payload.codeHash = String(record.codeHash).slice(0, 128);
+    if (record.explorerUrl) payload.explorerUrl = String(record.explorerUrl).slice(0, 256);
+    await setDoc(doc(db, 'deployed_contracts', bindingId), payload, { merge: true });
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+    console.warn('Failed to save deployed contract binding to Firestore:', err);
+  }
+}
+
+export async function fetchDeployedContractsFromFirestore(): Promise<Partial<Record<NetworkId, DeployedContractRecord>>> {
+  if (!auth.currentUser) {
+    return {};
+  }
+  const path = 'deployed_contracts';
+  try {
+    const q = query(collection(db, path), where('userId', '==', auth.currentUser.uid), limit(16));
+    const snapshot = await getDocs(q);
+    const out: Partial<Record<NetworkId, DeployedContractRecord>> = {};
+    snapshot.docs.forEach((d) => {
+      const data = d.data() as any;
+      if (data?.networkId && data?.address) {
+        out[data.networkId as NetworkId] = {
+          networkId: data.networkId as NetworkId,
+          address: data.address,
+          verifiedOnChain: Boolean(data.verifiedOnChain),
+          bytecodeBytes: Number(data.bytecodeBytes || 0),
+          blockNumber: Number(data.blockNumber || 0),
+          codeHash: data.codeHash || null,
+          verifiedAt: Number(data.verifiedAt || Date.now()),
+          explorerUrl: data.explorerUrl,
+        };
+      }
+    });
+    return out;
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.LIST, path);
+    }
+    console.warn('Failed to fetch deployed contracts from Firestore:', err);
+    return {};
+  }
+}
+

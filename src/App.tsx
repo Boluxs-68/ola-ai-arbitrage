@@ -79,7 +79,7 @@ const AppContent: React.FC = () => {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-[#f0f7ff] uppercase">{COMPANY_NAME}</span>
-                <span className="text-[10px] text-[#fbbf24] font-bold">★ VIRTUAL BUT REAL ★</span>
+                <span className="text-[10px] text-[#34d399] font-bold">★ MAINNET + PAPER MODES ★</span>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#b0c6e0] mt-0.5 tabular-nums">
                 <Phone className="w-3 h-3 text-[#34d399]" />

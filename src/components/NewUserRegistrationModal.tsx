@@ -55,18 +55,11 @@ export const NewUserRegistrationModal: React.FC = () => {
   };
 
   const handleUseConnectedWallet = () => {
-    const addr = userWallet.address || '0x71C83a489E58A403612d765384F4982B49479321';
-    setWalletAddress(addr);
-    setErrors((prev) => ({ ...prev, walletAddress: '' }));
-  };
-
-  const handleGenerateRandomAddress = () => {
-    const chars = '0123456789abcdef';
-    let addr = '0x';
-    for (let i = 0; i < 40; i++) {
-      addr += chars[Math.floor(Math.random() * chars.length)];
+    if (!userWallet.address) {
+      setErrors((prev) => ({ ...prev, walletAddress: 'Connect an external or watch wallet first, or paste an EVM/Solana address.' }));
+      return;
     }
-    setWalletAddress(addr);
+    setWalletAddress(userWallet.address);
     setErrors((prev) => ({ ...prev, walletAddress: '' }));
   };
 
@@ -85,10 +78,13 @@ export const NewUserRegistrationModal: React.FC = () => {
       newErrors.email = 'Please enter a valid email address';
     }
 
-    if (!walletAddress.trim()) {
-      newErrors.walletAddress = 'EVM wallet address is required';
-    } else if (!/^0x[a-fA-F0-9]{40}$/.test(walletAddress)) {
-      newErrors.walletAddress = 'Address must be a valid 42-character 0x hex EVM address';
+    const cleanedAddr = walletAddress.trim();
+    const isEvm = /^0x[a-fA-F0-9]{40}$/.test(cleanedAddr);
+    const isSol = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(cleanedAddr);
+    if (!cleanedAddr) {
+      newErrors.walletAddress = 'Payout wallet address is required';
+    } else if (!isEvm && !isSol) {
+      newErrors.walletAddress = 'Address must be a valid EVM (0x...) or Solana Base58 public address';
     }
 
     setErrors(newErrors);
@@ -100,25 +96,23 @@ export const NewUserRegistrationModal: React.FC = () => {
     if (!validate()) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      const isVerifiedPrimaryAdmin = email.trim().toLowerCase() === 'boluxscryptoworld@gmail.com';
-      const initialStatus: PlatformUser['status'] = isVerifiedPrimaryAdmin ? 'ACTIVE' : 'PENDING';
+    const isVerifiedPrimaryAdmin = email.trim().toLowerCase() === 'boluxscryptoworld@gmail.com';
+    const initialStatus: PlatformUser['status'] = isVerifiedPrimaryAdmin ? 'ACTIVE' : 'PENDING';
 
-      const userRecord = registerUser({
-        username,
-        email,
-        walletAddress,
-        role,
-        status: initialStatus,
-        kycStatus: role === 'Quant' ? 'VERIFIED' : 'NOT_REQUIRED',
-        initialGasDeposit: fundTestGas ? 2.5 : 0,
-        autoSwitchAccount: autoSwitch,
-        gasOptimizationMode: gasMode,
-      });
+    const userRecord = registerUser({
+      username,
+      email,
+      walletAddress,
+      role,
+      status: initialStatus,
+      kycStatus: role === 'Quant' ? 'VERIFIED' : 'NOT_REQUIRED',
+      initialGasDeposit: fundTestGas ? 2.5 : 0,
+      autoSwitchAccount: autoSwitch,
+      gasOptimizationMode: gasMode,
+    });
 
-      setIsSubmitting(false);
-      setRegisteredUser(userRecord);
-    }, 400);
+    setIsSubmitting(false);
+    setRegisteredUser(userRecord);
   };
 
   return (
@@ -139,8 +133,8 @@ export const NewUserRegistrationModal: React.FC = () => {
             <div>
               <h2 className="text-sm font-bold font-mono text-[#0c2340] uppercase tracking-wider flex flex-wrap items-center gap-2">
                 <span>Boluxs Quantum AI Nig Ltd — Registration</span>
-                <span className="text-[10px] bg-[#fef3c7] text-[#b45309] border border-[#fde68a] px-1.5 py-0.2 rounded font-mono font-bold">
-                  VIRTUAL BUT REAL
+                <span className="text-[10px] bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] px-1.5 py-0.2 rounded font-mono font-bold">
+                  MAINNET + PAPER MODES
                 </span>
               </h2>
               <p className="text-[11px] text-[#627d98] font-mono mt-0.5">
@@ -280,7 +274,7 @@ export const NewUserRegistrationModal: React.FC = () => {
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-[#486581] text-[11px] font-semibold">
-                Payout & Gas EVM Wallet Address (0x...) <span className="text-[#dc2626]">*</span>
+                Payout &amp; Gas EVM or Solana Address <span className="text-[#dc2626]">*</span>
               </label>
               <div className="flex items-center gap-1.5 text-[10px]">
                 <button
@@ -289,16 +283,7 @@ export const NewUserRegistrationModal: React.FC = () => {
                   className="text-[#0284c7] hover:underline cursor-pointer flex items-center gap-0.5"
                 >
                   <Wallet className="w-2.5 h-2.5" />
-                  <span>Use Active Wallet</span>
-                </button>
-                <span className="text-[#cde0f3]">|</span>
-                <button
-                  type="button"
-                  onClick={handleGenerateRandomAddress}
-                  className="text-[#047857] hover:underline cursor-pointer flex items-center gap-0.5"
-                >
-                  <Sparkles className="w-2.5 h-2.5" />
-                  <span>Generate Test EOA</span>
+                  <span>Use Active Connected Wallet</span>
                 </button>
               </div>
             </div>
@@ -426,7 +411,7 @@ export const NewUserRegistrationModal: React.FC = () => {
                 className="w-3.5 h-3.5 text-[#0284c7] rounded border-gray-300 cursor-pointer"
               />
               <span className="text-[#0c2340] font-semibold">
-                Pre-fund with 2.50 {selectedNetwork.nativeCurrency.symbol} test gas for sandbox simulation
+                Initialize Paper Simulation balance with 2.50 {selectedNetwork.nativeCurrency.symbol} (ignored in Mainnet Live mode)
               </span>
             </label>
 

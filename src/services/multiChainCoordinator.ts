@@ -23,7 +23,7 @@ type CoordinatorListener = (state: GlobalCoordinatorState) => void;
  * Orchestrates concurrent execution engines across all 8 supported blockchains.
  * Enforces per-chain concurrent execution workers, atomic single-block settlement,
  * exclusive non-public private builder routing,
- * and hard pre-trade filters ($25,000/trade/blockchain floor & 0.8% / $200+ profit target).
+ * and hard pre-trade filters ($25,000/trade/blockchain floor & 0.08% / $20+ profit target).
  */
 export class GlobalMultiChainCoordinator {
   private state: GlobalCoordinatorState;
@@ -112,7 +112,7 @@ export class GlobalMultiChainCoordinator {
    * Pre-trade compliance, stealth builder isolation, and profitability validation
    * Enforces:
    * 1. Borrow >= $25,000 per trade per blockchain
-   * 2. Expected Net Profit >= 0.8% of borrowed amount (>= $200 on $25,000)
+   * 2. Expected Net Profit >= 0.08% of borrowed amount (>= $20 on $25,000)
    * 3. Exclusive non-public private builder enclave routing (zero public mempool gossip)
    */
   public validateUnitTradeRequirements(opp: ArbitrageOpportunity): {
@@ -138,7 +138,7 @@ export class GlobalMultiChainCoordinator {
       };
     }
 
-    // Hard constraint 2: 0.8% minimum net profit target ($200 on $25,000)
+    // Hard constraint 2: 0.08% minimum net profit target ($20 on $25,000)
     if (netProfitUsd < profitTargetUsd) {
       return {
         isValid: false,
@@ -250,7 +250,14 @@ export class GlobalMultiChainCoordinator {
         totalUser += tx.userPayoutUsd;
         totalAdmin += tx.adminFeeUsd;
         totalGasSaved += tx.gasSavedUsd || 0;
-        providerBreakdown[tx.provider] = (providerBreakdown[tx.provider] || 0) + tx.loanAmountUsd;
+        if (Array.isArray(tx.syndicatedProviders) && tx.syndicatedProviders.length > 0) {
+          const perLeg = tx.loanAmountUsd / tx.syndicatedProviders.length;
+          for (const legName of tx.syndicatedProviders) {
+            providerBreakdown[legName] = (providerBreakdown[legName] || 0) + perLeg;
+          }
+        } else {
+          providerBreakdown[tx.provider] = (providerBreakdown[tx.provider] || 0) + tx.loanAmountUsd;
+        }
         chainsInvolved.add(tx.networkId);
       }
     }

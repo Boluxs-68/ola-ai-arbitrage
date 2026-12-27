@@ -77,7 +77,7 @@ export const AIRiskModal: React.FC<AIRiskModalProps> = ({
             priceImpactAnalysis: 'Price impact is 0.04% across pool hops, well within 0.15% maximum slippage hurdle.',
             atomicRepaymentVerified: true,
             recommendation: 'Execution approved inside Stealth Block-Privacy Enclave (commit-reveal + CREATE2 ephemeral proxy).',
-            aiRationale: 'The multi-pool route leverages transient liquidity imbalance via zero-fee flash vault while sealing calldata inside a zero-gossip builder enclave so other block searchers cannot observe or frontrun the swap. Minimum $25,000/trade/chain & >=0.8% target verified.',
+            aiRationale: 'The multi-pool route leverages transient liquidity imbalance via zero-fee flash vault while sealing calldata inside a zero-gossip builder enclave so other block searchers cannot observe or frontrun the swap. Minimum $25,000/trade/chain & >=0.08% target verified.',
           });
           setLoading(false);
         }
@@ -158,7 +158,7 @@ export const AIRiskModal: React.FC<AIRiskModalProps> = ({
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>CLEAN ($25k+)</span>
                   </div>
-                  <div className="text-[9px] text-[#55555c]">&ge;0.8% Target · 0% Tax</div>
+                  <div className="text-[9px] text-[#55555c]">&ge;0.08% Target · 0% Tax</div>
                 </div>
               </div>
 

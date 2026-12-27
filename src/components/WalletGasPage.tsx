@@ -37,10 +37,14 @@ export const WalletGasPage: React.FC = () => {
     selectedNetwork,
     switchNetwork,
     tokenAllowances,
+    isRefreshingAllowances,
+    refreshTokenAllowances,
     revokeAllowance,
     setIsWalletModalOpen,
     setIsRegisterModalOpen,
     addToast,
+    walletTokenBalances,
+    executionMode,
   } = useApp();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -386,6 +390,51 @@ export const WalletGasPage: React.FC = () => {
               );
             })}
           </div>
+
+          {/* Live ERC-20 & Stablecoin Portfolio queried via On-Chain RPC */}
+          <div className="mt-3 pt-3 border-t border-[#222224] space-y-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#00d1ff]" />
+                <span>On-Chain ERC-20 &amp; Stablecoin Holdings ({selectedNetwork.shortName})</span>
+              </span>
+              <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
+                executionMode === 'MAINNET_LIVE'
+                  ? 'bg-[#dc2626]/20 text-[#fca5a5] border border-[#ef4444]/40'
+                  : 'bg-[#0284c7]/20 text-[#38bdf8] border border-[#38bdf8]/40'
+              }`}>
+                {executionMode === 'MAINNET_LIVE' ? 'MAINNET LIVE MODE' : 'PAPER SIM MODE'}
+              </span>
+            </div>
+
+            {walletTokenBalances.length === 0 ? (
+              <div className="p-3 rounded-[3px] bg-[#141416] border border-[#222224] text-[11px] text-[#808080]">
+                {currentRoleWallet.isConnected
+                  ? `Connect an EVM external or watch-only address on ${selectedNetwork.name} to query live USDC, USDT, and WETH balances via RPC.`
+                  : 'Connect a wallet above to query live ERC-20 token balances.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {walletTokenBalances.map((tok) => (
+                  <div
+                    key={`${tok.networkId}-${tok.symbol}`}
+                    className="p-2.5 rounded-[3px] bg-[#141416] border border-[#222224] flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="font-bold text-xs text-white">{tok.symbol}</div>
+                      <div className="text-[9px] text-[#808080]">{truncateAddress(tok.address, 6, 4)}</div>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div className="font-bold text-xs text-[#00ff88]">
+                        {tok.balance.toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                      </div>
+                      <div className="text-[10px] text-[#808080]">{formatUsd(tok.usdValue)}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -394,12 +443,22 @@ export const WalletGasPage: React.FC = () => {
       <div className="bg-[#0f0f11] border border-[#222224] rounded-[4px] overflow-hidden font-mono">
         <div className="p-3 bg-[#0c0c0e] border-b border-[#222224] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h3 className="font-bold text-xs text-white uppercase tracking-wider">ERC20 Allowances & Revocation Tool</h3>
+            <h3 className="font-bold text-xs text-white uppercase tracking-wider">ERC20 Allowances &amp; On-Chain Revocation Tool</h3>
             <p className="text-[10px] text-[#808080]">
-              Audited smart contract approvals for flash-loan router contracts
+              Live `allowance(owner, spender)` telemetry &amp; EIP-1193 `approve(spender, 0)` revocation on {selectedNetwork.name}
             </p>
           </div>
-          <span className="text-[10px] text-[#808080]">Zero Custody Security Model</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => refreshTokenAllowances()}
+              disabled={isRefreshingAllowances}
+              className="px-2.5 py-1 bg-[#18181c] hover:bg-[#222224] border border-[#222224] text-[#00d1ff] rounded-[3px] text-[10px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${isRefreshingAllowances ? 'animate-spin' : ''}`} />
+              <span>{isRefreshingAllowances ? 'Syncing RPC...' : 'Sync On-Chain Allowances'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -409,13 +468,13 @@ export const WalletGasPage: React.FC = () => {
                 <th className="py-2.5 px-3">Token</th>
                 <th className="py-2.5 px-3">Spender Router</th>
                 <th className="py-2.5 px-3">Allowance</th>
-                <th className="py-2.5 px-3">Audit Level</th>
+                <th className="py-2.5 px-3">Audit Level / Source</th>
                 <th className="py-2.5 px-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#222224]">
               {tokenAllowances.map((allowance, idx) => (
-                <tr key={idx} className="hover:bg-[#141416] transition-colors">
+                <tr key={`${allowance.tokenSymbol}-${allowance.spenderAddress}-${idx}`} className="hover:bg-[#141416] transition-colors">
                   <td className="py-2.5 px-3">
                     <div className="font-bold text-white text-[11px]">{allowance.tokenSymbol}</div>
                     <div className="text-[10px] text-[#808080]">
@@ -432,22 +491,32 @@ export const WalletGasPage: React.FC = () => {
                     {allowance.allowance}
                   </td>
                   <td className="py-2.5 px-3">
-                    {allowance.riskLevel === 'SAFE' ? (
-                      <span className="status-chip-optimal text-[9px] px-1.5 py-0.5 rounded-[2px] inline-flex items-center gap-1">
-                        <CheckCircle2 className="w-2.5 h-2.5" />
-                        <span>VERIFIED ROUTER</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {allowance.riskLevel === 'SAFE' ? (
+                        <span className="status-chip-optimal text-[9px] px-1.5 py-0.5 rounded-[2px] inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          <span>VERIFIED / SAFE</span>
+                        </span>
+                      ) : (
+                        <span className="status-chip-warn text-[9px] px-1.5 py-0.5 rounded-[2px] inline-flex items-center gap-1">
+                          <AlertTriangle className="w-2.5 h-2.5" />
+                          <span>REVOKE SUGGESTED</span>
+                        </span>
+                      )}
+                      <span className={`text-[9px] px-1.5 py-0.5 rounded-[2px] font-bold ${
+                        allowance.source === 'ON_CHAIN_RPC'
+                          ? 'bg-[#00d1ff]/15 text-[#00d1ff] border border-[#00d1ff]/30'
+                          : 'bg-[#1a1a1f] text-[#808080] border border-[#2a2a32]'
+                      }`}>
+                        {allowance.source === 'ON_CHAIN_RPC' ? 'ON-CHAIN RPC' : 'PAPER SIM'}
                       </span>
-                    ) : (
-                      <span className="status-chip-warn text-[9px] px-1.5 py-0.5 rounded-[2px] inline-flex items-center gap-1">
-                        <AlertTriangle className="w-2.5 h-2.5" />
-                        <span>REVOKE SUGGESTED</span>
-                      </span>
-                    )}
+                    </div>
                   </td>
                   <td className="py-2.5 px-3 text-right">
                     <button
-                      onClick={() => revokeAllowance(allowance.tokenSymbol)}
-                      className="px-2.5 py-1 bg-[#16161a] hover:bg-[#ff4444]/20 hover:text-[#ff4444] border border-[#222224] text-[#e0e0e0] rounded-[3px] text-[11px] font-bold cursor-pointer transition-colors"
+                      onClick={() => revokeAllowance(allowance.tokenSymbol, allowance.spenderAddress)}
+                      disabled={allowance.allowance === '0'}
+                      className="px-2.5 py-1 bg-[#16161a] hover:bg-[#ff4444]/20 hover:text-[#ff4444] border border-[#222224] text-[#e0e0e0] rounded-[3px] text-[11px] font-bold cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Revoke (Set 0)
                     </button>

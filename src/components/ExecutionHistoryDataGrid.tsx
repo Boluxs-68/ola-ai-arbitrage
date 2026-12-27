@@ -188,18 +188,29 @@ const MemoizedExecutionRow = memo<ExecutionRowProps>(
           </div>
         </td>
 
-        {/* 9. Status */}
+        {/* 9. Status & Mode */}
         <td className={`${cellPad} whitespace-nowrap`}>
-          {exec.status === 'SUCCESS' ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#00ff88]/10 text-[#00ff88] border border-[#00ff88]/30 text-[10px] font-bold">
-              <CheckCircle2 className="w-2.5 h-2.5" />
-              <span>SETTLED</span>
+          <div className="flex flex-col gap-1 items-start">
+            {exec.status === 'SUCCESS' ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#00ff88]/10 text-[#00ff88] border border-[#00ff88]/30 text-[10px] font-bold">
+                <CheckCircle2 className="w-2.5 h-2.5" />
+                <span>SETTLED</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#ffb300]/10 text-[#ffb300] border border-[#ffb300]/30 text-[10px] font-bold">
+                <span>{exec.status}</span>
+              </span>
+            )}
+            <span
+              className={`text-[8px] px-1 py-0.2 rounded font-bold border ${
+                exec.executionMode === 'MAINNET_LIVE' && exec.isSimulated === false
+                  ? 'bg-[#ef4444]/15 text-[#fca5a5] border-[#ef4444]/40'
+                  : 'bg-[#0284c7]/15 text-[#38bdf8] border-[#38bdf8]/30'
+              }`}
+            >
+              {exec.executionMode === 'MAINNET_LIVE' && exec.isSimulated === false ? 'MAINNET' : 'PAPER'}
             </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#ffb300]/10 text-[#ffb300] border border-[#ffb300]/30 text-[10px] font-bold">
-              <span>{exec.status}</span>
-            </span>
-          )}
+          </div>
         </td>
 
         {/* 10. Details */}
@@ -230,7 +241,9 @@ const MemoizedExecutionRow = memo<ExecutionRowProps>(
     prev.exec.userPayoutUsd === next.exec.userPayoutUsd &&
     prev.exec.netProfitUsd === next.exec.netProfitUsd &&
     prev.exec.gasSavedUsd === next.exec.gasSavedUsd &&
-    prev.exec.blockNumber === next.exec.blockNumber
+    prev.exec.blockNumber === next.exec.blockNumber &&
+    prev.exec.executionMode === next.exec.executionMode &&
+    prev.exec.isSimulated === next.exec.isSimulated
 );
 
 MemoizedExecutionRow.displayName = 'MemoizedExecutionRow';
@@ -255,6 +268,52 @@ export const ExecutionHistoryDataGrid: React.FC = () => {
 
   // Selected execution for detail drawer / modal
   const [selectedTx, setSelectedTx] = useState<TradeExecutionRecord | null>(null);
+  const [isVerifyingReceipt, setIsVerifyingReceipt] = useState(false);
+  const [receiptVerification, setReceiptVerification] = useState<{
+    found: boolean;
+    status: string;
+    blockNumber?: number;
+    gasUsed?: string;
+    confirmations?: number;
+    error?: string;
+  } | null>(null);
+
+  const handleVerifyReceipt = async (exec: TradeExecutionRecord) => {
+    setIsVerifyingReceipt(true);
+    setReceiptVerification(null);
+    try {
+      const res = await fetch('/api/executions/verify-receipt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ networkId: exec.networkId, txHash: exec.txHash }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setReceiptVerification({
+          found: false,
+          status: 'UNVERIFIED',
+          error: data.error || 'Could not verify transaction on mainnet RPC.',
+        });
+      } else {
+        setReceiptVerification(data);
+        addToast({
+          type: data.found ? 'success' : 'warning',
+          title: data.found ? 'On-Chain Receipt Verified' : 'Tx Not Found On Mainnet',
+          message: data.found
+            ? `Block #${data.blockNumber} · Status: ${data.status} · Gas Used: ${data.gasUsed}`
+            : 'No mainnet receipt found (expected for simulated paper trades).',
+        });
+      }
+    } catch {
+      setReceiptVerification({
+        found: false,
+        status: 'ERROR',
+        error: 'Failed to reach /api/executions/verify-receipt',
+      });
+    } finally {
+      setIsVerifyingReceipt(false);
+    }
+  };
 
   const handleCopy = useCallback(async (text: string, label: string) => {
     try {
@@ -275,6 +334,7 @@ export const ExecutionHistoryDataGrid: React.FC = () => {
   }, [addToast]);
 
   const handleSelectTx = useCallback((exec: TradeExecutionRecord) => {
+    setReceiptVerification(null);
     setSelectedTx(exec);
   }, []);
 
@@ -912,14 +972,36 @@ export const ExecutionHistoryDataGrid: React.FC = () => {
             </div>
 
             {/* Cryptographic Hash & Explorer */}
-            <div className="bg-[#141416] p-3 rounded-[3px] border border-[#222224] space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] text-[#808080] uppercase">
+            <div className="bg-[#141416] p-3 rounded-[3px] border border-[#222224] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#808080] uppercase">
                 <span>Cryptographic Tx Hash</span>
-                <span className="text-[#00ff88] font-bold">100% ATOMIC SETTLEMENT</span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-bold border ${
+                      selectedTx.executionMode === 'MAINNET_LIVE' && selectedTx.isSimulated === false
+                        ? 'bg-[#ef4444]/15 text-[#fca5a5] border-[#ef4444]/40'
+                        : 'bg-[#0284c7]/15 text-[#38bdf8] border-[#38bdf8]/30'
+                    }`}
+                  >
+                    {selectedTx.executionMode === 'MAINNET_LIVE' && selectedTx.isSimulated === false
+                      ? 'MAINNET LIVE TX'
+                      : 'PAPER SIMULATION'}
+                  </span>
+                  <span className="text-[#00ff88] font-bold">100% ATOMIC SETTLEMENT</span>
+                </div>
               </div>
               <div className="flex items-center justify-between gap-2 bg-[#0c0c0e] p-2 rounded border border-[#1e1e22] text-[11px] text-white">
                 <span className="truncate">{selectedTx.txHash}</span>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isVerifyingReceipt}
+                    onClick={() => handleVerifyReceipt(selectedTx)}
+                    className="px-2 py-0.5 bg-[#0284c7]/20 hover:bg-[#0284c7]/30 border border-[#38bdf8]/40 rounded text-[#38bdf8] cursor-pointer flex items-center gap-1 text-[10px] font-bold disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-2.5 h-2.5 ${isVerifyingReceipt ? 'animate-spin' : ''}`} />
+                    <span>{isVerifyingReceipt ? 'Verifying...' : 'Verify Receipt On-Chain'}</span>
+                  </button>
                   <button
                     onClick={() => handleCopy(selectedTx.txHash, 'Transaction Hash')}
                     className="px-2 py-0.5 bg-[#1e1e22] hover:bg-[#28282c] rounded text-[#00ff88] cursor-pointer flex items-center gap-1 text-[10px]"
@@ -929,6 +1011,22 @@ export const ExecutionHistoryDataGrid: React.FC = () => {
                   </button>
                 </div>
               </div>
+
+              {receiptVerification && (
+                <div
+                  className={`p-2 rounded border text-[10px] flex flex-wrap items-center justify-between gap-2 ${
+                    receiptVerification.found
+                      ? 'bg-[#059669]/15 border-[#10b981]/40 text-[#34d399]'
+                      : 'bg-[#f59e0b]/15 border-[#f59e0b]/40 text-[#fbbf24]'
+                  }`}
+                >
+                  <span>
+                    {receiptVerification.found
+                      ? `ON-CHAIN CONFIRMED • Block #${receiptVerification.blockNumber} • Status: ${receiptVerification.status} • Gas: ${receiptVerification.gasUsed}`
+                      : receiptVerification.error || 'No on-chain mainnet receipt found for this hash (expected for paper simulations).'}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Gas Savings & Performance Telemetry Grid */}

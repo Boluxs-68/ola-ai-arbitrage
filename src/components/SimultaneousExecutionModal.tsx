@@ -142,7 +142,7 @@ export const SimultaneousExecutionModal: React.FC<SimultaneousExecutionModalProp
           <div>
             <div className="text-[10px] text-[#808080] uppercase">Combined Net Profit</div>
             <div className="text-base font-bold text-[#ffb300]">+{formatUsd(totalNet)}</div>
-            <div className="text-[9px] text-[#55555c]">Min Target: 0.8% ($200+ / $25k)</div>
+            <div className="text-[9px] text-[#55555c]">Min Target: 0.08% ($20+ / $25k)</div>
           </div>
           <div>
             <div className="text-[10px] text-[#808080] uppercase">Your Payout (75%)</div>

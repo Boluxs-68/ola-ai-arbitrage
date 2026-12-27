@@ -1,0 +1,13 @@
+[package]
+name = "boluxs_flash_arb"
+version = "0.5.0"
+description = "Boluxs V5 Non-Custodial Syndicated Multi-Provider Flash Arbitrage Anchor Program for Solana Mainnet-Beta"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "boluxs_flash_arb"
+
+[dependencies]
+anchor-lang = "0.30.1"
+anchor-spl = "0.30.1"

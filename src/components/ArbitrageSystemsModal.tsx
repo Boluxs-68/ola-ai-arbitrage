@@ -720,7 +720,7 @@ export const ArbitrageSystemsModal: React.FC<ArbitrageSystemsModalProps> = ({
                   {/* Spread Calibration Slider */}
                   <div className="pt-1">
                     <div className="flex justify-between text-[10px] mb-1">
-                      <span className="text-[#9ca3af]">Captured Price Dislocation Spread (Min 0.8% Net Target):</span>
+                      <span className="text-[#9ca3af]">Captured Price Dislocation Spread (Min 0.08% Net Target):</span>
                       <span className="text-[#00ff88] font-bold">
                         {expectedSpreadBps} bps ({(expectedSpreadBps / 100).toFixed(2)}%)
                       </span>

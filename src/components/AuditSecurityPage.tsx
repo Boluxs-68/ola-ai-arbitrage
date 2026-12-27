@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { SUPPORTED_NETWORKS, FLASH_LOAN_PROVIDERS } from '../data/exchanges';
 import { formatUsd, truncateAddress } from '../utils/arbitrageMath';
+import { verifyChainTransactionReceipt } from '../utils/web3Provider';
 import { NetworkId, FlashLoanProviderId } from '../types';
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   Cpu,
@@ -13,7 +15,9 @@ import {
   FileCode2,
   Loader2,
   Lock,
+  RefreshCw,
   Scale,
+  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -21,7 +25,7 @@ import {
 } from 'lucide-react';
 
 export const AuditSecurityPage: React.FC = () => {
-  const { systemHealth, selectedNetwork, wallet, addToast } = useApp();
+  const { systemHealth, selectedNetwork, wallet, addToast, deployedContracts, setActivePage } = useApp();
 
   // Interactive Security & Invariant Verifier State
   const [simChain, setSimChain] = useState<NetworkId>(selectedNetwork.id);
@@ -59,7 +63,7 @@ export const AuditSecurityPage: React.FC = () => {
         id: 'sec-split',
         name: 'Non-Custodial 75/25 Split Invariant',
         status: 'PASSED',
-        detail: 'User EOA receives +$228.00 (75%); Protocol receives +$76.00 (25%). Net ROI 1.22% (>= 0.8% target).',
+        detail: 'User EOA receives +$228.00 (75%); Protocol receives +$76.00 (25%). Net ROI 1.22% (>= 0.08% target).',
       },
       {
         id: 'sec-mev',
@@ -108,6 +112,74 @@ export const AuditSecurityPage: React.FC = () => {
     }
   };
 
+  // Live Mainnet Go-Live Readiness Gate state
+  const [readiness, setReadiness] = useState<any | null>(null);
+  const [isLoadingReadiness, setIsLoadingReadiness] = useState(false);
+
+  const fetchReadiness = useCallback(async () => {
+    setIsLoadingReadiness(true);
+    try {
+      const res = await fetch('/api/mainnet/readiness');
+      if (res.ok) {
+        setReadiness(await res.json());
+      }
+    } catch {
+      // Leave previous readiness state untouched
+    } finally {
+      setIsLoadingReadiness(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchReadiness();
+  }, [fetchReadiness]);
+
+  // Independent On-Chain Receipt Verifier state
+  const [receiptHash, setReceiptHash] = useState('');
+  const [receiptChain, setReceiptChain] = useState<NetworkId>(selectedNetwork.id);
+  const [isCheckingReceipt, setIsCheckingReceipt] = useState(false);
+  const [receiptCheckResult, setReceiptCheckResult] = useState<{
+    txHash: string;
+    networkId: NetworkId;
+    confirmed: boolean;
+    status: string;
+    blockNumber: number;
+    gasUsed: number;
+  } | null>(null);
+
+  const handleVerifyReceipt = async () => {
+    const trimmed = receiptHash.trim();
+    if (!trimmed) {
+      addToast({
+        type: 'warning',
+        title: 'Enter Transaction Hash',
+        message: 'Paste an EVM 0x hash or Solana signature to verify directly on mainnet.',
+      });
+      return;
+    }
+    setIsCheckingReceipt(true);
+    try {
+      const result = await verifyChainTransactionReceipt(trimmed, receiptChain);
+      setReceiptCheckResult({ txHash: trimmed, networkId: receiptChain, ...result });
+      addToast({
+        type: result.status === 'SUCCESS' ? 'success' : result.status === 'REVERTED' ? 'error' : 'info',
+        title: `On-Chain Status: ${result.status}`,
+        message:
+          result.blockNumber > 0
+            ? `Block #${result.blockNumber.toLocaleString()} · Gas Used: ${result.gasUsed.toLocaleString()}`
+            : `No finalized receipt found yet on ${receiptChain}.`,
+      });
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        title: 'Receipt Verification Failed',
+        message: err?.message || 'Unable to query mainnet JSON-RPC.',
+      });
+    } finally {
+      setIsCheckingReceipt(false);
+    }
+  };
+
   const auditReports = [
     {
       firm: 'OpenZeppelin',
@@ -145,8 +217,217 @@ export const AuditSecurityPage: React.FC = () => {
 
         <div className="status-chip-optimal text-xs px-2.5 py-1 rounded-[3px] font-bold flex items-center gap-1.5">
           <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>INVARIANTS 100% VERIFIED</span>
+          <span>{readiness ? `${readiness.auditPassed} (${readiness.auditScorePercent}%)` : 'CHECKING AUDIT...'}</span>
         </div>
+      </div>
+
+      {/* Live Mainnet Go-Live Readiness Gate */}
+      <div className="bg-[#0f0f11] border border-[#222224] rounded-[4px] p-4 space-y-4 font-mono">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#222224] pb-3">
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-[#00ff88]" />
+            <div>
+              <h3 className="font-bold text-xs text-white uppercase tracking-wider">
+                Live Mainnet Go-Live Readiness Gate
+              </h3>
+              <p className="text-[10px] text-[#808080]">
+                Real-time JSON-RPC connectivity, signer key presence, security audit gate, and remaining operator requirements
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {readiness && (
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-[2px] font-bold border ${
+                  readiness.status === 'AUTONOMOUS_LIVE_READY'
+                    ? 'bg-[#00ff88]/15 text-[#00ff88] border-[#00ff88]/40'
+                    : readiness.status === 'BROWSER_WALLET_LIVE_READY'
+                    ? 'bg-[#00d1ff]/15 text-[#00d1ff] border-[#00d1ff]/40'
+                    : 'bg-[#ffb300]/15 text-[#ffb300] border-[#ffb300]/40'
+                }`}
+              >
+                {readiness.status}
+              </span>
+            )}
+            <button
+              onClick={fetchReadiness}
+              disabled={isLoadingReadiness}
+              className="px-2.5 py-1 bg-[#16161a] hover:bg-[#1e1e24] border border-[#222224] rounded-[3px] text-[11px] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${isLoadingReadiness ? 'animate-spin' : ''}`} />
+              <span>Re-Probe Chains</span>
+            </button>
+          </div>
+        </div>
+
+        {!readiness ? (
+          <div className="text-xs text-[#808080] flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <span>Probing live mainnet JSON-RPC endpoints across all 8 networks...</span>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {/* Summary strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="bg-[#141416] border border-[#222224] rounded-[3px] p-2.5">
+                <div className="text-[10px] text-[#808080] uppercase">Reachable Chains</div>
+                <div className="text-sm font-bold text-[#00ff88] mt-0.5">
+                  {readiness.reachableChainsCount}/{readiness.totalChains} LIVE
+                </div>
+              </div>
+              <div className="bg-[#141416] border border-[#222224] rounded-[3px] p-2.5">
+                <div className="text-[10px] text-[#808080] uppercase">Audit Gate</div>
+                <div className="text-sm font-bold text-white mt-0.5">
+                  {readiness.auditPassed} ({readiness.auditScorePercent}%)
+                </div>
+              </div>
+              <div className="bg-[#141416] border border-[#222224] rounded-[3px] p-2.5">
+                <div className="text-[10px] text-[#808080] uppercase">Browser Live Execution</div>
+                <div className={`text-sm font-bold mt-0.5 ${readiness.browserLiveReady ? 'text-[#00ff88]' : 'text-[#ffb300]'}`}>
+                  {readiness.browserLiveReady ? 'READY' : 'BLOCKED'}
+                </div>
+              </div>
+              <div className="bg-[#141416] border border-[#222224] rounded-[3px] p-2.5">
+                <div className="text-[10px] text-[#808080] uppercase">24/7 Server Daemon</div>
+                <div className={`text-sm font-bold mt-0.5 ${readiness.autonomousLiveReady ? 'text-[#00ff88]' : 'text-[#ffb300]'}`}>
+                  {readiness.autonomousLiveReady ? 'LIVE READY' : 'PAPER STANDBY'}
+                </div>
+              </div>
+            </div>
+
+            {/* Per-chain live RPC grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {readiness.chains?.map((c: any) => (
+                <div key={c.networkId} className="bg-[#141416] border border-[#222224] rounded-[3px] p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-white capitalize">{c.networkId}</span>
+                    <span className={`text-[9px] font-bold ${c.reachable ? 'text-[#00ff88]' : 'text-[#ff4d4d]'}`}>
+                      {c.reachable ? `LIVE · ${c.latencyMs}ms` : 'OFFLINE'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[#808080] mt-1">
+                    {c.networkId === 'solana' ? 'Slot' : 'Block'}:{' '}
+                    <span className="text-[#00d1ff]">{c.blockNumber > 0 ? `#${Number(c.blockNumber).toLocaleString()}` : '—'}</span>
+                  </div>
+                  <div className="text-[10px] text-[#808080]">
+                    Gas: <span className="text-white">{c.gasPriceGwei != null ? `${c.gasPriceGwei} Gwei` : '—'}</span>
+                  </div>
+                  <div className="text-[9px] text-[#55555c] truncate mt-0.5" title={c.privateBuilder || ''}>
+                    {c.privateBuilder || 'Private Builder'}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Env flags + honest blockers */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-[11px]">
+              <div className="bg-[#141416] border border-[#222224] rounded-[3px] p-3 space-y-1.5">
+                <div className="text-[10px] text-[#808080] uppercase font-bold mb-1">Server Environment Signers &amp; Keys</div>
+                {[
+                  ['EXECUTOR_PRIVATE_KEY', readiness.envFlags?.executorPrivateKeyConfigured, 'Required for 24/7 autonomous daemon'],
+                  ['FLASHBOTS_RELAY_SIGNER_KEY', readiness.envFlags?.flashbotsSignerConfigured, 'MEV relay bundle auth'],
+                  ['DEDICATED_RPC_KEYS', readiness.envFlags?.dedicatedRpcKeysConfigured, 'Alchemy / Infura / QuickNode SLA'],
+                  ['TELEGRAM_ALERT_BOT_TOKEN', readiness.envFlags?.telegramAlertsConfigured, 'Live trade/revert alerts'],
+                  ['ALLOWED_ORIGINS', readiness.envFlags?.allowedOriginsLocked, 'Locked production HTTPS CORS'],
+                ].map(([label, ok, desc]) => (
+                  <div key={String(label)} className="flex items-center justify-between border-b border-[#1c1c20] pb-1 last:border-b-0 last:pb-0">
+                    <div>
+                      <span className="text-white font-bold">{String(label)}</span>
+                      <span className="text-[#666670] text-[10px] ml-2">{String(desc)}</span>
+                    </div>
+                    <span className={`text-[10px] font-bold ${ok ? 'text-[#00ff88]' : 'text-[#ffb300]'}`}>
+                      {ok ? 'SET' : 'UNSET'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-[#141416] border border-[#222224] rounded-[3px] p-3 space-y-1.5">
+                <div className="text-[10px] text-[#808080] uppercase font-bold mb-1">
+                  Remaining Operator Actions ({readiness.blockers?.length || 0})
+                </div>
+                {readiness.blockers && readiness.blockers.length > 0 ? (
+                  <ul className="space-y-1 text-[10px] text-[#ffb300]">
+                    {readiness.blockers.map((b: string, i: number) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                        <span>{b}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="text-[11px] text-[#00ff88] flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>All server checks, RPC keys, and signers are configured for live autonomous execution.</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Independent On-Chain Receipt Verifier */}
+            <div className="bg-[#141416] border border-[#222224] rounded-[3px] p-3 space-y-2">
+              <div className="text-[10px] text-[#808080] uppercase font-bold flex items-center gap-1.5">
+                <Search className="w-3 h-3 text-[#00d1ff]" />
+                <span>Independent On-Chain Transaction Receipt Verifier</span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  value={receiptChain}
+                  onChange={(e) => setReceiptChain(e.target.value as NetworkId)}
+                  className="bg-[#0c0c0e] border border-[#222224] rounded px-2.5 py-1.5 text-white text-xs sm:w-44"
+                >
+                  {SUPPORTED_NETWORKS.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={receiptHash}
+                  onChange={(e) => setReceiptHash(e.target.value)}
+                  placeholder="Paste 0x transaction hash or Solana signature..."
+                  className="flex-1 bg-[#0c0c0e] border border-[#222224] rounded px-2.5 py-1.5 text-white text-xs"
+                />
+                <button
+                  onClick={handleVerifyReceipt}
+                  disabled={isCheckingReceipt}
+                  className="px-3 py-1.5 bg-[#00d1ff]/15 hover:bg-[#00d1ff]/25 border border-[#00d1ff]/40 text-[#00d1ff] rounded text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+                >
+                  {isCheckingReceipt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  <span>Verify Receipt</span>
+                </button>
+              </div>
+              {receiptCheckResult && (
+                <div className="text-[11px] flex flex-wrap items-center justify-between gap-2 pt-1 text-[#e0e0e0]">
+                  <span>
+                    <span className="text-[#808080]">Status:</span>{' '}
+                    <span
+                      className={`font-bold ${
+                        receiptCheckResult.status === 'SUCCESS'
+                          ? 'text-[#00ff88]'
+                          : receiptCheckResult.status === 'REVERTED'
+                          ? 'text-[#ff4d4d]'
+                          : 'text-[#ffb300]'
+                      }`}
+                    >
+                      {receiptCheckResult.status}
+                    </span>
+                  </span>
+                  <span>
+                    <span className="text-[#808080]">Block:</span>{' '}
+                    <span className="text-white">{receiptCheckResult.blockNumber > 0 ? `#${receiptCheckResult.blockNumber.toLocaleString()}` : 'Not mined'}</span>
+                  </span>
+                  <span>
+                    <span className="text-[#808080]">Gas Used:</span>{' '}
+                    <span className="text-white">{receiptCheckResult.gasUsed > 0 ? receiptCheckResult.gasUsed.toLocaleString() : '—'}</span>
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Interactive Live Pre-Execution Security & Invariant Verifier Sandbox */}
@@ -236,10 +517,10 @@ export const AuditSecurityPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-[10px] text-[#808080] uppercase mb-1">Spread (BPS - Min 100 bps / &ge;0.8% Net)</label>
+            <label className="block text-[10px] text-[#808080] uppercase mb-1">Spread (BPS - Min 15 bps / &ge;0.08% Net)</label>
             <input
               type="number"
-              min={100}
+              min={15}
               max={800}
               step={5}
               value={simSpreadBps}
@@ -363,36 +644,57 @@ export const AuditSecurityPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#222224]">
-              {SUPPORTED_NETWORKS.map((net) => (
-                <tr key={net.id} className="hover:bg-[#141416] transition-colors">
-                  <td className="py-2.5 px-3 font-bold text-white">
-                    <div className="flex items-center gap-1.5">
-                      <span>{net.icon}</span>
-                      <span>{net.name}</span>
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-3 text-[#ffb300]">
-                    {truncateAddress(net.contractAddress || '0x88921c3226a27e7d80092d645d9Ea6dF52b07F81', 8, 6)}
-                  </td>
-                  <td className="py-2.5 px-3 text-[#00ff88]">
-                    {truncateAddress('0x7525FeeSplitter' + net.id.slice(0, 4) + '0000000000000000', 8, 6)}
-                  </td>
-                  <td className="py-2.5 px-3 text-[#808080]">
-                    {truncateAddress('0x3of5GnosisSafeTreasury' + net.id.slice(0, 4), 8, 6)}
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <a
-                      href={net.explorerUrl || '#'}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#00d1ff] hover:underline flex items-center gap-1 text-[11px]"
-                    >
-                      <span>Verified</span>
-                      <ExternalLink className="w-2.5 h-2.5" />
-                    </a>
-                  </td>
-                </tr>
-              ))}
+              {SUPPORTED_NETWORKS.map((net) => {
+                const bound = deployedContracts[net.id];
+                const isVerified = Boolean(bound?.verifiedOnChain && bound?.address);
+                const explorerBase = net.explorerUrl ? net.explorerUrl.split('/address/')[0] : '';
+                const targetExplorer = isVerified && explorerBase
+                  ? `${explorerBase}/${net.id === 'solana' ? 'account' : 'address'}/${bound!.address}`
+                  : undefined;
+
+                return (
+                  <tr key={net.id} className="hover:bg-[#141416] transition-colors">
+                    <td className="py-2.5 px-3 font-bold text-white">
+                      <div className="flex items-center gap-1.5">
+                        <span>{net.icon}</span>
+                        <span>{net.name}</span>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {isVerified ? (
+                        <span className="text-[#00ff88] font-bold">
+                          {truncateAddress(bound!.address, 8, 6)}
+                        </span>
+                      ) : (
+                        <span className="text-[#ffb300] text-[10px]">Unbound (Verify in Smart Contracts)</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-[#00ff88] text-[11px]">
+                      Inline V4 Split (75% / 25%)
+                    </td>
+                    <td className="py-2.5 px-3 text-[#808080]">
+                      {net.id === 'solana'
+                        ? 'PDA Vault Authority'
+                        : truncateAddress('0x0A92B38F17A63901b6727289c0205De36177fDe5', 8, 6)}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {targetExplorer ? (
+                        <a
+                          href={targetExplorer}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#00d1ff] hover:underline flex items-center gap-1 text-[11px]"
+                        >
+                          <span>Verified ({bound!.bytecodeBytes} B)</span>
+                          <ExternalLink className="w-2.5 h-2.5" />
+                        </a>
+                      ) : (
+                        <span className="text-[#55555c] text-[10px]">Not Deployed / Unbound</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

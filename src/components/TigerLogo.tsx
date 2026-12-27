@@ -43,7 +43,7 @@ export const TigerLogo: React.FC<TigerLogoProps> = ({
         {!imageError ? (
           <img
             src={COMPANY_LOGO_SRC}
-            alt="Boluxs Quantum AI Nig Ltd Logo - Virtual But Real"
+            alt="Boluxs Quantum AI Nig Ltd Logo"
             onError={() => setImageError(true)}
             className="w-full h-full object-cover rounded-full group-hover:scale-105 transition-transform duration-300"
           />
@@ -66,8 +66,8 @@ export const TigerLogo: React.FC<TigerLogoProps> = ({
             </div>
           )}
           {showTagline && (
-            <span className={`font-mono text-[#b45309] font-bold tracking-wider uppercase ${currentSize.subtext}`}>
-              Virtual But Real
+            <span className={`font-mono text-[#047857] font-bold tracking-wider uppercase ${currentSize.subtext}`}>
+              Atomic Multi-Chain Execution
             </span>
           )}
         </div>

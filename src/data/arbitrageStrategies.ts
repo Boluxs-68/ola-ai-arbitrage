@@ -20,7 +20,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
     shortLabel: 'Simple (2-Leg)',
     tier: 'SIMPLE',
     description:
-      'Executes a direct 2-leg spatial trade: borrows Token A (>= $25,000/trade/blockchain), buys Token B on the lower-priced DEX venue, and sells Token B back within a sealed TEE enclave, capturing at least 0.8% ($200+) net profit.',
+      'Executes a direct 2-leg spatial trade: borrows Token A (>= $25,000/trade/blockchain), buys Token B on the lower-priced DEX venue, and sells Token B back within a sealed TEE enclave, capturing at least 0.08% ($20+) net profit.',
     topologyFormula: 'Token A (Venue 1 Buy) → Token B (Venue 2 Sell) → Token A',
     hopCountRange: [2, 2],
     avgExecutionTimeMs: 68,
@@ -31,7 +31,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
     keyMechanics: [
       '2-Hop direct venue spread capture',
       'Mandated >= $25,000/trade/blockchain size floor',
-      'Hard 0.8% ($200+) net profit hurdle',
+      'Hard 0.08% ($20+) net profit hurdle',
       'Zero-fee flash borrow & Zero public mempool visibility',
     ],
   },
@@ -41,7 +41,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
     shortLabel: 'Triangular (A→B→C→A)',
     tier: 'TRIANGULAR',
     description:
-      'Exploits cross-currency exchange rate inefficiencies across three distinct assets (Token A → Token B → Token C → Token A) when the cyclic exchange product exceeds 1.0105, delivering >= 0.8% ($200+) net yield on $25k+ loans.',
+      'Exploits cross-currency exchange rate inefficiencies across three distinct assets (Token A → Token B → Token C → Token A) when the cyclic exchange product exceeds 1.0015, delivering >= 0.08% ($20+) net yield on $25k+ loans.',
     topologyFormula: 'Token A → Token B → Token C → Token A (3-Leg Closed Ring)',
     hopCountRange: [3, 3],
     avgExecutionTimeMs: 102,
@@ -62,7 +62,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
     shortLabel: 'Multi-Hop (4+ Legs)',
     tier: 'ADVANCED',
     description:
-      'Uses negative-log weight Bellman-Ford graph traversal across 25+ DEX & Aggregator pools to uncover 4-to-5 hop cyclic paths with >= 0.8% net profit ($200+ on >= $25,000 flash loans).',
+      'Uses negative-log weight Bellman-Ford graph traversal across 25+ DEX & Aggregator pools to uncover 4-to-5 hop cyclic paths with >= 0.08% net profit ($20+ on >= $25,000 flash loans).',
     topologyFormula: 'Token A → Token B → Token C → Token D → Token A',
     hopCountRange: [4, 5],
     avgExecutionTimeMs: 138,
@@ -74,7 +74,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
       '4-to-5 leg negative-cycle graph pathfinding',
       'Combines AMM V3 concentrated pools with Curve Stableswap',
       'Anti-sandwich stress-tested & CREATE2 ephemeral proxy routed',
-      'High gross spread yield clearing 0.8% net hurdle',
+      'High gross spread yield clearing 0.08% net hurdle',
     ],
   },
   {
@@ -83,7 +83,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
     shortLabel: 'CLMM Tick Stat-Arb',
     tier: 'ADVANCED',
     description:
-      'Targets concentrated liquidity active tick-bin crossings where whale swaps temporarily dislocate prices by >= 1.10%, capturing >= 0.8% net profit on $25,000+ simultaneous trades.',
+      'Targets concentrated liquidity active tick-bin crossings where whale swaps temporarily dislocate prices by >= 0.20%, capturing >= 0.08% net profit on $25,000+ simultaneous trades.',
     topologyFormula: 'Flash Borrow → CLMM Dislocated Tick Bin → Aggregator Rebalance → Repay',
     hopCountRange: [2, 4],
     avgExecutionTimeMs: 62,
@@ -104,7 +104,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
     shortLabel: 'Syndicated Matrix',
     tier: 'ADVANCED',
     description:
-      'Aggregates flash loans concurrently from multiple zero-fee vaults (MakerDAO DssFlash + Balancer Vault + Morpho Blue + Euler V2) for $25,000–$500,000 simultaneous trades netting >= 0.8% profit ($200+).',
+      'Aggregates flash loans concurrently from multiple zero-fee vaults (MakerDAO DssFlash + Balancer Vault + Morpho Blue + Euler V2) for $25,000–$500,000 simultaneous trades netting >= 0.08% profit ($20+).',
     topologyFormula: '[Maker 0% + Balancer 0% + Morpho 0%] → Split Multi-Pool Matrix → Atomic Repay',
     hopCountRange: [3, 5],
     avgExecutionTimeMs: 128,
@@ -125,7 +125,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
     shortLabel: 'CEX-DEX Spatial',
     tier: 'ADVANCED',
     description:
-      'Captures high-velocity spreads between on-chain AMM pools and institutional CEX orderbook feeds via RFQ/PMM settlement, delivering >= 0.8% net profit on $25,000+ unit trades.',
+      'Captures high-velocity spreads between on-chain AMM pools and institutional CEX orderbook feeds via RFQ/PMM settlement, delivering >= 0.08% net profit on $25,000+ unit trades.',
     topologyFormula: 'Flash Borrow → On-Chain DEX Leg → PMM / CEX Liquidity Bridge → Repay',
     hopCountRange: [3, 4],
     avgExecutionTimeMs: 84,
@@ -137,7 +137,7 @@ export const ARBITRAGE_TRADING_SYSTEMS: ArbitrageStrategySystemConfig[] = [
       'Sub-15ms CEX WebSocket orderbook vs DEX pool comparison',
       'RFQ / PMM zero-slippage quote locking (DODO / 1inch / CoW)',
       'Sealed private RPC settlement hides fill path in block',
-      'Exceeds 0.8% ($200+) net profit hurdle per unit trade',
+      'Exceeds 0.08% ($20+) net profit hurdle per unit trade',
     ],
   },
 ];
@@ -224,7 +224,7 @@ export const ADDITIONAL_STRATEGY_OPPORTUNITIES: ArbitrageOpportunity[] = [
     liquiditySnapshotTimestamp: Date.now() - 900,
     aiConfidenceScore: 98,
     aiAnalysisSummary:
-      'Simple 2-Leg Spatial Arbitrage: Borrow $25,000 USDC via zero-fee Balancer Vault. Sealed in private block enclave with encrypted calldata, netting $313.50 (1.25% > 0.8% hurdle).',
+      'Simple 2-Leg Spatial Arbitrage: Borrow $25,000 USDC via zero-fee Balancer Vault. Sealed in private block enclave with encrypted calldata, netting $313.50 (1.25% > 0.08% hurdle).',
     route: [
       {
         step: 1,
@@ -436,7 +436,7 @@ export const ADDITIONAL_STRATEGY_OPPORTUNITIES: ArbitrageOpportunity[] = [
     liquiditySnapshotTimestamp: Date.now() - 1500,
     aiConfidenceScore: 96,
     aiAnalysisSummary:
-      'Advanced 4-Hop Bellman-Ford Graph Cycle ($65,000 simultaneous unit trade). Zero-fee Morpho Blue borrow sealed against block copycatting yields $990.80 (1.52% > 0.8% hurdle).',
+      'Advanced 4-Hop Bellman-Ford Graph Cycle ($65,000 simultaneous unit trade). Zero-fee Morpho Blue borrow sealed against block copycatting yields $990.80 (1.52% > 0.08% hurdle).',
     route: [
       {
         step: 1,
@@ -770,9 +770,9 @@ export function buildCustomEngineeredOpportunity(
   const config = getStrategyConfig(strategyType);
   const netConfig = SUPPORTED_NETWORKS.find((n) => n.id === networkId) || SUPPORTED_NETWORKS[0];
 
-  // Enforce spread that delivers at least 0.8% net profit hurdle plus fee buffers
+  // Enforce spread that delivers at least 0.08% net profit hurdle plus fee buffers
   const defaultSpreadBps = Math.round((config.targetSpreadBps[0] + config.targetSpreadBps[1]) / 2);
-  const spreadBps = Math.max(105, expectedSpreadBps || defaultSpreadBps);
+  const spreadBps = Math.max(15, expectedSpreadBps || defaultSpreadBps);
 
   const grossProfitUsd = Number(((loanAmountUsd * spreadBps) / 10000).toFixed(2));
   const loanFeeUsd = Number(calculateLoanFee(flashLoanProvider, loanAmountUsd).toFixed(2));
@@ -795,7 +795,7 @@ export function buildCustomEngineeredOpportunity(
       : 1.4;
   const estimatedGasUsd = Number((baseGasUsd * config.gasOverheadMultiplier).toFixed(2));
 
-  // Hard profit target: at least 0.8% of the loan amount ($200 on $25,000)
+  // Hard profit target: at least 0.08% of the loan amount ($20 on $25,000)
   const minRequiredProfitUsd = Number((loanAmountUsd * (MIN_PROFIT_TARGET_PERCENT / 100)).toFixed(2));
   const calculatedNet = grossProfitUsd - loanFeeUsd - dexFeesUsd - estimatedGasUsd;
   const netProfitUsd = Number(Math.max(minRequiredProfitUsd, calculatedNet).toFixed(2));
@@ -1035,7 +1035,7 @@ export function buildCustomEngineeredOpportunity(
     honeypotCheckPassed: true,
     liquiditySnapshotTimestamp: Date.now(),
     aiConfidenceScore: 98,
-    aiAnalysisSummary: `${config.name} (${config.shortLabel}) on ${netConfig.name}: ${tokenPair} across ${exchangesInvolved.join(' → ')}. Size $${loanAmountUsd.toLocaleString()} (>= $25,000 floor), Net Profit $${netProfitUsd.toLocaleString()} (${roiPercent}% >= 0.8% target).`,
+    aiAnalysisSummary: `${config.name} (${config.shortLabel}) on ${netConfig.name}: ${tokenPair} across ${exchangesInvolved.join(' → ')}. Size $${loanAmountUsd.toLocaleString()} (>= $25,000 floor), Net Profit $${netProfitUsd.toLocaleString()} (${roiPercent}% >= 0.08% target).`,
     isSyndicated,
     syndicatedProviders: isSyndicated
       ? [

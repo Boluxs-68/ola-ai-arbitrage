@@ -34,6 +34,13 @@ const MemoizedCloudTradeItem = memo<{ trade: CloudTradeLogEntry }>(({ trade: t }
         <span className="text-[9px] bg-[#10b981]/20 text-[#34d399] border border-[#10b981]/40 px-1 py-0.2 rounded uppercase">
           {t.stealthMode === 'HIDDEN_IN_PRIVATE_BLOCK_ENCLAVE' ? 'HIDDEN IN BLOCK' : 'STEALTH SEALED'}
         </span>
+        <span className={`text-[9px] px-1 py-0.2 rounded border uppercase font-bold ${
+          t.isSimulated === false
+            ? 'bg-[#dc2626]/20 text-[#fca5a5] border-[#ef4444]/40'
+            : 'bg-[#f59e0b]/15 text-[#fbbf24] border-[#fbbf24]/30'
+        }`}>
+          {t.isSimulated === false ? 'MAINNET' : 'PAPER SIM'}
+        </span>
       </div>
       <div className="text-[10px] text-[#87a3c4] tabular-nums">
         {t.loanAmountUsd ? `Loan: $${t.loanAmountUsd.toLocaleString()} • ` : ''}Gas: ${t.gasFeePaidUsd.toFixed(2)} • Commit: {(t.commitHash || t.txHash).slice(0, 10)}...
@@ -61,6 +68,8 @@ export const CloudPerpetualTradingCard: React.FC = () => {
     switchNetwork,
     wallet,
     activeRole,
+    executionMode,
+    deployedContracts,
   } = useApp();
 
 const CHAIN_GAS_PRESETS: Record<string, [number, number, number]> = {
@@ -125,9 +134,16 @@ const CHAIN_GAS_PRESETS: Record<string, [number, number, number]> = {
                     AWAITING FIRST GAS PAYMENT
                   </span>
                 )}
+                <span className={`text-[10px] px-2 py-0.5 rounded border font-bold ${
+                  cloudTrading.daemonMode === 'LIVE_SIGNER'
+                    ? 'bg-[#dc2626]/20 text-[#fca5a5] border-[#ef4444]/40'
+                    : 'bg-[#f59e0b]/15 text-[#fbbf24] border-[#fbbf24]/40'
+                }`}>
+                  {cloudTrading.daemonMode === 'LIVE_SIGNER' ? 'LIVE SIGNER DAEMON' : 'PAPER SIMULATION DAEMON'}
+                </span>
               </div>
               <p className="text-xs text-[#b4cae4] mt-1">
-                Once the initial gas fee is deposited, the daemon dispatches <span className="text-[#34d399] font-bold">multiple concurrent trades across 8 blockchains simultaneously</span> ($25,000+/trade/chain, &ge;0.8% target) inside <span className="text-[#38bdf8] font-bold">Stealth Block-Privacy Enclaves</span> (invisible to MEV bots &amp; frontrunners). Profits auto-compound 5% into the perpetual gas reserve.
+                Once the initial gas fee is deposited, the daemon dispatches <span className="text-[#34d399] font-bold">multiple concurrent trades across 8 blockchains simultaneously</span> ($25,000+/trade/chain, &ge;0.08% target) inside <span className="text-[#38bdf8] font-bold">Stealth Block-Privacy Enclaves</span> (invisible to MEV bots &amp; frontrunners). Profits auto-compound 5% into the perpetual gas reserve.
               </p>
               <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-[#87a3c4]">
                 <span className="flex items-center gap-1">
@@ -200,13 +216,36 @@ const CHAIN_GAS_PRESETS: Record<string, [number, number, number]> = {
                 1. Initial Gas Payment Activation
               </h3>
             </div>
-            <span className="text-[10px] text-[#34d399] bg-[#10b981]/15 px-2 py-0.5 rounded border border-[#10b981]/30 font-bold">
-              ONE-TIME ACTIVATION
+            <span
+              className={`text-[9px] px-2 py-0.5 rounded border font-bold ${
+                executionMode === 'MAINNET_LIVE'
+                  ? 'text-[#fca5a5] bg-[#dc2626]/20 border-[#ef4444]/40'
+                  : 'text-[#34d399] bg-[#10b981]/15 border-[#10b981]/30'
+              }`}
+            >
+              {executionMode === 'MAINNET_LIVE' ? 'MAINNET LIVE TX' : 'PAPER SIMULATION'}
             </span>
           </div>
 
           <div className="text-xs text-[#b4cae4] leading-relaxed">
-            Pay your first gas fee once. The Google Cloud daemon automatically locks into continuous execution, extracting arbitrage yields and using a portion of profits to replenish native gas continuously.
+            {executionMode === 'MAINNET_LIVE' ? (
+              <span>
+                Send the real on-chain initial gas funding transaction to your verified bound contract on{' '}
+                <strong className="text-white">{selectedNet.name}</strong>{' '}
+                {deployedContracts[selectedNet.id]?.verifiedOnChain ? (
+                  <span className="text-[#34d399] font-bold">
+                    ({truncateAddress(deployedContracts[selectedNet.id]!.address, 6, 4)})
+                  </span>
+                ) : (
+                  <span className="text-[#fbbf24] font-bold">(Unbound — bind a deployed contract in Smart Contracts first)</span>
+                )}
+                .
+              </span>
+            ) : (
+              <span>
+                Pay your first paper gas fee once. The simulation daemon models continuous multi-chain execution and 5% gas reserve auto-compounding.
+              </span>
+            )}
           </div>
 
           {/* Network Selection */}
@@ -372,7 +411,7 @@ const CHAIN_GAS_PRESETS: Record<string, [number, number, number]> = {
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed">
-                The Google Cloud daemon scans all 8 blockchains in parallel and executes multiple simultaneous flash-loan trades (&ge;$25,000/trade/chain, &ge;0.8% min ROI) through private builder enclaves with commit-reveal calldata and ephemeral CREATE2 proxies so transactions do not appear in public mempools. It pays gas out of the self-replenishing reserve, deposits 75% to your user wallet, and compounds 5% into perpetual gas runway.
+                The Google Cloud daemon scans all 8 blockchains in parallel and executes multiple simultaneous flash-loan trades (&ge;$25,000/trade/chain, &ge;0.08% min ROI) through private builder enclaves with commit-reveal calldata and ephemeral CREATE2 proxies so transactions do not appear in public mempools. It pays gas out of the self-replenishing reserve, deposits 75% to your user wallet, and compounds 5% into perpetual gas runway.
               </p>
             </div>
           </div>

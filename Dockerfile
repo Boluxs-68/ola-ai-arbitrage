@@ -46,6 +46,7 @@ COPY --from=builder --chown=node:node /app/Dockerfile ./Dockerfile
 COPY --from=builder --chown=node:node /app/functions/src/index.ts ./functions/src/index.ts
 COPY --from=builder --chown=node:node /app/src/components/SmartContractDeployerModal.tsx ./src/components/SmartContractDeployerModal.tsx
 COPY --from=builder --chown=node:node /app/src/components/AuthModal.tsx ./src/components/AuthModal.tsx
+COPY --from=builder --chown=node:node /app/contracts ./contracts
 COPY --from=builder --chown=node:node /app/.env.example ./.env.example
 
 # Pre-create writable transient state directory for non-root node user

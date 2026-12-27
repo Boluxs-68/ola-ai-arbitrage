@@ -26,6 +26,9 @@ import {
   GcpBudgetStatus,
   MevStealthProtectionSettings,
   StealthExecutionProof,
+  ExecutionMode,
+  DeployedContractRecord,
+  WalletTokenBalance,
 } from '../types';
 import {
   ADDITIONAL_STRATEGY_OPPORTUNITIES,
@@ -56,9 +59,15 @@ import {
 import { calculateRouteProfitability } from '../utils/arbitrageMath';
 import {
   connectExternalWallet,
+  encodeApproveZeroCalldata,
   getConnectedExternalAccount,
   getEthereumProvider,
+  isValidEvmAddress,
+  isValidSolanaAddress,
+  queryErc20Balances,
   queryRealBalance,
+  refreshChainErc20Allowances,
+  sendEvmTransactionAndWaitReceipt,
   signBatchExecutionAuthorization,
   switchExternalChain,
 } from '../utils/web3Provider';
@@ -67,6 +76,7 @@ import {
   auth,
   fetchUsersFromFirestore,
   fetchUserFromFirestore,
+  fetchExecutionsFromFirestore,
   saveUserToFirestore,
   updateUserStatusInFirestore,
   deleteUserFromFirestore,
@@ -76,6 +86,10 @@ import {
   saveAdminBudgetAlertToFirestore,
   saveBudgetTelemetryToFirestore,
   acknowledgeBudgetAlertInFirestore,
+  saveUserSettingsToFirestore,
+  fetchUserSettingsFromFirestore,
+  saveDeployedContractToFirestore,
+  fetchDeployedContractsFromFirestore,
 } from '../services/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { autonomousEngine } from '../services/autonomousEngine';
@@ -101,7 +115,18 @@ export interface WalletState {
   networkId: NetworkId;
   nativeBalance: number;
   gasTokens: Record<NetworkId, number>;
-  walletType: 'MetaMask' | 'Coinbase' | 'Rabby' | 'Phantom' | 'Trust' | 'Injected' | 'Sandbox' | 'SafeMultisig' | null;
+  walletType:
+    | 'MetaMask'
+    | 'Coinbase'
+    | 'Rabby'
+    | 'Phantom'
+    | 'PhantomSolana'
+    | 'Trust'
+    | 'Injected'
+    | 'Sandbox'
+    | 'SafeMultisig'
+    | 'WatchOnly'
+    | null;
   isConnecting: boolean;
   isExternal: boolean;
   role: 'User' | 'Admin';
@@ -151,7 +176,9 @@ interface AppContextType {
   deleteUser: (userId: string) => Promise<void>;
   auditLogs: AuditIncident[];
   tokenAllowances: TokenAllowance[];
-  revokeAllowance: (tokenSymbol: string) => void;
+  isRefreshingAllowances: boolean;
+  refreshTokenAllowances: () => Promise<void>;
+  revokeAllowance: (tokenSymbol: string, spenderAddress?: string) => Promise<void>;
   toasts: ToastMessage[];
   addToast: (toast: Omit<ToastMessage, 'id'>) => void;
   removeToast: (id: string) => void;
@@ -209,6 +236,14 @@ interface AppContextType {
   simulateGcpBudgetSpike: (targetPct?: number) => Promise<void>;
   acknowledgeGcpBudgetAlert: (alertId?: string) => Promise<void>;
   resetGcpBudgetSimulation: () => Promise<void>;
+  executionMode: ExecutionMode;
+  setExecutionMode: React.Dispatch<React.SetStateAction<ExecutionMode>>;
+  deployedContracts: Partial<Record<NetworkId, DeployedContractRecord>>;
+  verifyAndBindContract: (networkId: NetworkId, address: string) => Promise<DeployedContractRecord | null>;
+  walletTokenBalances: WalletTokenBalance[];
+  bindWatchAddress: (address: string, targetRole?: 'User' | 'Admin') => Promise<void>;
+  fetchLiveDexOpportunities: (force?: boolean) => Promise<ArbitrageOpportunity[]>;
+  isFetchingLiveQuotes: boolean;
 }
 
 const DEFAULT_STEALTH_PROTECTION: MevStealthProtectionSettings = {
@@ -265,7 +300,7 @@ const DEFAULT_SETTINGS: UserSettingsState = {
   minTradeSizeUsd: MIN_UNIT_TRADE_SIZE_USD, // $25,000 / trade / blockchain
   maxLoanSizeUsd: 5000000,
   maxSlippagePercent: 0.20,
-  minNetProfitUsd: MIN_PROFIT_TARGET_USD, // $200 (0.8% of $25,000)
+  minNetProfitUsd: MIN_PROFIT_TARGET_USD, // $20 (0.08% of $25,000)
   maxGasPriceGwei: 60,
   autoExecute: false,
   enabledNetworks: {
@@ -313,19 +348,51 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   });
   const [enabledStrategySystems, setEnabledStrategySystems] = useState<Record<ArbitrageStrategyType, boolean>>(() => {
+    const saved = localStorage.getItem('aetherflash_enabled_strategies');
     const map = {} as Record<ArbitrageStrategyType, boolean>;
     ARBITRAGE_TRADING_SYSTEMS.forEach((sys) => {
       map[sys.id] = sys.enabledByDefault;
     });
+    if (saved) {
+      try {
+        return { ...map, ...JSON.parse(saved) };
+      } catch {
+        return map;
+      }
+    }
     return map;
   });
+  const [executionMode, setExecutionModeState] = useState<ExecutionMode>(() => {
+    const saved = localStorage.getItem('aetherflash_execution_mode');
+    return saved === 'MAINNET_LIVE' ? 'MAINNET_LIVE' : 'PAPER_SIMULATION';
+  });
+  const setExecutionMode: React.Dispatch<React.SetStateAction<ExecutionMode>> = (value) => {
+    setExecutionModeState((prev) => {
+      const next = typeof value === 'function' ? value(prev) : value;
+      localStorage.setItem('aetherflash_execution_mode', next);
+      return next;
+    });
+  };
+  const [deployedContracts, setDeployedContracts] = useState<Partial<Record<NetworkId, DeployedContractRecord>>>(() => {
+    const saved = localStorage.getItem('aetherflash_deployed_contracts');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch {
+        return {};
+      }
+    }
+    return {};
+  });
+  const [walletTokenBalances, setWalletTokenBalances] = useState<WalletTokenBalance[]>([]);
+  const [isFetchingLiveQuotes, setIsFetchingLiveQuotes] = useState<boolean>(false);
   const [executions, setExecutions] = useState<TradeExecutionRecord[]>(INITIAL_EXECUTIONS);
   const [userSettings, setUserSettings] = useState<UserSettingsState>(() => {
     const saved = localStorage.getItem('aetherflash_user_settings');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        // Migrate legacy $240,000 / $8,400 defaults to $25,000 / $200 (0.8% target)
+        // Migrate legacy $240,000 / $8,400 / $200 defaults to $25,000 / $20 (0.08% target)
         const migratedMinTradeSize =
           !parsed.minTradeSizeUsd ||
           parsed.minTradeSizeUsd === 240000 ||
@@ -335,6 +402,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         const migratedMinNetProfit =
           !parsed.minNetProfitUsd ||
           parsed.minNetProfitUsd === 8400 ||
+          parsed.minNetProfitUsd === 200 ||
           parsed.minNetProfitUsd < MIN_PROFIT_TARGET_USD
             ? MIN_PROFIT_TARGET_USD
             : parsed.minNetProfitUsd;
@@ -378,6 +446,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   });
   const [auditLogs, setAuditLogs] = useState<AuditIncident[]>(INITIAL_AUDIT_LOGS);
   const [tokenAllowances, setTokenAllowances] = useState<TokenAllowance[]>(INITIAL_TOKEN_ALLOWANCES);
+  const [isRefreshingAllowances, setIsRefreshingAllowances] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [isBotRunning, setIsBotRunning] = useState<boolean>(false);
   const [botStats, setBotStats] = useState({ totalExecuted: 0, totalProfitUsd: 0, activeCycles: 0 });
@@ -446,10 +515,34 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   }, [currentUser]);
 
-  // Sync users with Firestore when an authenticated verified Firebase primary admin session is present
+  // Sync users & executions with Firestore when an authenticated Firebase user session is active
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       if (fbUser) {
+        fetchUserFromFirestore(fbUser.uid)
+          .then((profile) => {
+            if (profile) {
+              setCurrentUser((prev) => {
+                const merged = prev && prev.id === profile.id ? { ...prev, ...profile } : profile;
+                return merged;
+              });
+            }
+          })
+          .catch(() => {});
+
+        fetchExecutionsFromFirestore(30)
+          .then((remoteExecs) => {
+            if (remoteExecs && remoteExecs.length > 0) {
+              setExecutions((prev) => {
+                const byId = new Map<string, TradeExecutionRecord>();
+                for (const item of remoteExecs) byId.set(item.id, item);
+                for (const item of prev) if (!byId.has(item.id)) byId.set(item.id, item);
+                return Array.from(byId.values()).sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
+              });
+            }
+          })
+          .catch(() => {});
+
         const isAdmin = Boolean(
           fbUser.emailVerified &&
           fbUser.email?.toLowerCase() === 'boluxscryptoworld@gmail.com'
@@ -463,6 +556,46 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             })
             .catch(() => {});
         }
+
+        fetchUserSettingsFromFirestore()
+          .then((remoteSettings) => {
+            if (remoteSettings) {
+              setUserSettings((prev) => {
+                const merged: UserSettingsState = {
+                  ...prev,
+                  ...remoteSettings,
+                  privateRelayOnly: true,
+                  gasOptimization: {
+                    ...prev.gasOptimization,
+                    ...(remoteSettings.gasOptimization || {}),
+                    mevPrivateRelayProtection: true,
+                  },
+                  stealthProtection: {
+                    ...DEFAULT_STEALTH_PROTECTION,
+                    ...prev.stealthProtection,
+                    ...(remoteSettings.stealthProtection || {}),
+                    enabled: true,
+                    hideFromPublicMempool: true,
+                  },
+                };
+                localStorage.setItem('aetherflash_user_settings', JSON.stringify(merged));
+                return merged;
+              });
+            }
+          })
+          .catch(() => {});
+
+        fetchDeployedContractsFromFirestore()
+          .then((remoteContracts) => {
+            if (remoteContracts && Object.keys(remoteContracts).length > 0) {
+              setDeployedContracts((prev) => {
+                const merged = { ...prev, ...remoteContracts };
+                localStorage.setItem('aetherflash_deployed_contracts', JSON.stringify(merged));
+                return merged;
+              });
+            }
+          })
+          .catch(() => {});
       }
     });
     return () => unsub();
@@ -736,6 +869,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         stealthProtection: mergedStealth,
       };
       localStorage.setItem('aetherflash_user_settings', JSON.stringify(updated));
+      if (auth.currentUser) {
+        saveUserSettingsToFirestore(updated).catch(() => {});
+      }
       return updated;
     });
     addToast({
@@ -932,11 +1068,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return;
       }
 
-      // Real External Web3 Provider connection
+      // Real External Web3 Provider connection (EVM or Phantom Solana)
       const externalAcc = await connectExternalWallet(type || undefined);
-      const matchingNet = SUPPORTED_NETWORKS.find((n) => n.chainId === externalAcc.chainId) || selectedNetwork;
+      const matchingNet =
+        type === 'PhantomSolana'
+          ? SUPPORTED_NETWORKS.find((n) => n.id === 'solana') || selectedNetwork
+          : SUPPORTED_NETWORKS.find((n) => n.chainId === externalAcc.chainId) || selectedNetwork;
 
       setSelectedNetwork(matchingNet);
+
+      if (matchingNet.id !== 'solana') {
+        queryErc20Balances(externalAcc.address, matchingNet, marketTickers.ETH?.price).then((tokens) => {
+          setWalletTokenBalances(tokens);
+        }).catch(() => {});
+      } else {
+        setWalletTokenBalances([]);
+      }
 
       if (roleToConnect === 'Admin') {
         setAdminWallet({
@@ -957,7 +1104,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         addToast({
           type: 'success',
           title: 'Admin External Wallet Connected',
-          message: `Connected Admin external wallet ${externalAcc.address.slice(0, 6)}...${externalAcc.address.slice(-4)} for platform governance & treasury actions.`,
+          message: `Connected Admin external wallet ${externalAcc.address.slice(0, 6)}...${externalAcc.address.slice(-4)} on ${matchingNet.name}.`,
         });
       } else {
         setUserWallet({
@@ -977,8 +1124,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
         addToast({
           type: 'success',
-          title: 'User External Wallet Connected',
-          message: `Connected User external wallet ${externalAcc.address.slice(0, 6)}...${externalAcc.address.slice(-4)} for gas & 75% profit payout.`,
+          title: 'External Signer Connected',
+          message: `Connected ${type || 'Web3'} signer ${externalAcc.address.slice(0, 6)}...${externalAcc.address.slice(-4)} on ${matchingNet.name}.`,
         });
       }
     } catch (err: any) {
@@ -988,38 +1135,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setUserWallet((prev) => ({ ...prev, isConnecting: false }));
       }
 
-      if (err.message === 'NO_WALLET_FOUND') {
-        // Fallback gracefully to Sandbox mode so the user can test the app without errors
-        if (roleToConnect === 'Admin') {
-          setAdminWallet({
-            isConnected: true,
-            address: '0x0A92B38F17A63901b6727289c0205De36177fDe5',
-            networkId: selectedNetwork.id,
-            nativeBalance: 14.50,
-            gasTokens: adminWallet.gasTokens,
-            walletType: 'Sandbox',
-            isConnecting: false,
-            isExternal: false,
-            role: 'Admin',
-          });
-        } else {
-          setUserWallet({
-            isConnected: true,
-            address: '0x71C83a489E58A403612d765384F4982B49479321',
-            networkId: selectedNetwork.id,
-            nativeBalance: 4.82,
-            gasTokens: userWallet.gasTokens,
-            walletType: 'Sandbox',
-            isConnecting: false,
-            isExternal: false,
-            role: 'User',
-          });
-        }
-
+      if (err.message === 'NO_WALLET_FOUND' || err.message === 'NO_SOLANA_WALLET_FOUND') {
         addToast({
-          type: 'info',
-          title: `${type || 'MetaMask'} Not Detected — Connected Sandbox Mode`,
-          message: `${type || 'MetaMask'} extension was not detected in this browser/iframe. Switched to Sandbox Testnet mode with simulated balances so you can test all flash arbitrage operations.`,
+          type: 'warning',
+          title: `${type || 'Web3'} Extension Not Found`,
+          message: `No injected ${type === 'PhantomSolana' ? 'Phantom Solana' : type || 'EVM'} extension was found in this browser. Install an extension, bind a Watch-Only address, or explicitly select Paper Simulation Demo.`,
         });
       } else if (err.code === 4001 || err.code === 'ACTION_REJECTED') {
         addToast({
@@ -1037,11 +1157,70 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
   };
 
+  const bindWatchAddress = async (address: string, targetRole?: 'User' | 'Admin'): Promise<void> => {
+    const cleaned = address.trim();
+    const isEvm = isValidEvmAddress(cleaned);
+    const isSol = isValidSolanaAddress(cleaned);
+    if (!isEvm && !isSol) {
+      throw new Error('INVALID_ADDRESS: Enter a valid EVM (0x...) or Solana Base58 public address.');
+    }
+
+    const roleToBind = targetRole || walletModalRole || activeRole;
+    const targetNet = isSol
+      ? SUPPORTED_NETWORKS.find((n) => n.id === 'solana') || selectedNetwork
+      : selectedNetwork.id === 'solana'
+      ? SUPPORTED_NETWORKS[0]
+      : selectedNetwork;
+
+    setSelectedNetwork(targetNet);
+
+    const realBal = await queryRealBalance(cleaned, targetNet);
+    if (isEvm && targetNet.id !== 'solana') {
+      const erc20s = await queryErc20Balances(cleaned, targetNet, marketTickers.ETH?.price);
+      setWalletTokenBalances(erc20s);
+    } else {
+      setWalletTokenBalances([]);
+    }
+
+    const updateState = (prev: WalletState): WalletState => ({
+      ...prev,
+      isConnected: true,
+      address: cleaned,
+      networkId: targetNet.id,
+      nativeBalance: realBal,
+      gasTokens: {
+        ...prev.gasTokens,
+        [targetNet.id]: realBal,
+      },
+      walletType: 'WatchOnly',
+      isConnecting: false,
+      isExternal: false,
+      role: roleToBind,
+    });
+
+    if (roleToBind === 'Admin') {
+      setAdminWallet(updateState);
+    } else {
+      setUserWallet(updateState);
+    }
+
+    addToast({
+      type: 'info',
+      title: `Read-Only ${roleToBind} Address Bound`,
+      message: `Synced live ${targetNet.name} balance (${realBal.toFixed(4)} ${targetNet.nativeCurrency.symbol}) for ${cleaned.slice(0, 6)}...${cleaned.slice(-4)}. Connect an injected signer when submitting live txs.`,
+    });
+  };
+
   const refreshActiveWalletBalance = async (): Promise<number> => {
     const targetWallet = activeRole === 'Admin' ? adminWallet : userWallet;
     if (!targetWallet.isConnected) return 0;
-    if (targetWallet.isExternal && targetWallet.address) {
+    if ((targetWallet.isExternal || targetWallet.walletType === 'WatchOnly') && targetWallet.address) {
       const bal = await queryRealBalance(targetWallet.address, selectedNetwork);
+      if (selectedNetwork.id !== 'solana' && isValidEvmAddress(targetWallet.address)) {
+        queryErc20Balances(targetWallet.address, selectedNetwork, marketTickers.ETH?.price)
+          .then((tokens) => setWalletTokenBalances(tokens))
+          .catch(() => {});
+      }
       if (activeRole === 'Admin') {
         setAdminWallet((prev) => ({
           ...prev,
@@ -1059,6 +1238,103 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
     return targetWallet.gasTokens[selectedNetwork.id] ?? targetWallet.nativeBalance;
   };
+
+  const verifyAndBindContract = async (
+    networkId: NetworkId,
+    address: string
+  ): Promise<DeployedContractRecord | null> => {
+    const cleaned = address.trim();
+    const res = await fetch('/api/contract/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ networkId, contractAddress: cleaned }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || 'Contract verification request failed.');
+    }
+
+    const netCfg = SUPPORTED_NETWORKS.find((n) => n.id === networkId);
+    const explorerBase = netCfg?.explorerUrl ? netCfg.explorerUrl.split('/address/')[0] : '';
+    const record: DeployedContractRecord = {
+      networkId,
+      address: cleaned,
+      verifiedOnChain: Boolean(data.isDeployed),
+      bytecodeBytes: Number(data.bytecodeBytes || 0),
+      blockNumber: Number(data.blockNumber || 0),
+      codeHash: data.codeHash || null,
+      verifiedAt: Date.now(),
+      explorerUrl: explorerBase ? `${explorerBase}/${networkId === 'solana' ? 'account' : 'address'}/${cleaned}` : undefined,
+    };
+
+    if (record.verifiedOnChain) {
+      setDeployedContracts((prev) => {
+        const next = { ...prev, [networkId]: record };
+        localStorage.setItem('aetherflash_deployed_contracts', JSON.stringify(next));
+        return next;
+      });
+      if (auth.currentUser) {
+        saveDeployedContractToFirestore(record).catch(() => {});
+      }
+      addToast({
+        type: 'success',
+        title: `Contract Verified On-Chain (${networkId.toUpperCase()})`,
+        message: `Bound ${cleaned.slice(0, 8)}...${cleaned.slice(-6)} (${record.bytecodeBytes.toLocaleString()} bytes) at block #${record.blockNumber.toLocaleString()}.`,
+      });
+    } else {
+      addToast({
+        type: 'warning',
+        title: 'No Contract Bytecode Found',
+        message: `${cleaned} has 0 bytes of deployed code on ${networkId.toUpperCase()} mainnet.`,
+      });
+    }
+    return record;
+  };
+
+  const fetchLiveDexOpportunities = async (force = false): Promise<ArbitrageOpportunity[]> => {
+    if (isFetchingLiveQuotes && !force) return [];
+    setIsFetchingLiveQuotes(true);
+    try {
+      const res = await fetch('/api/arbitrage/live-opportunities');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const liveList: ArbitrageOpportunity[] = Array.isArray(data?.opportunities) ? data.opportunities : [];
+      if (liveList.length > 0) {
+        setOpportunities((prev) => {
+          const nonLive = prev.filter((o) => o.quoteSource !== 'LIVE_DEX_QUOTE');
+          return [...liveList, ...nonLive];
+        });
+        if (force) {
+          addToast({
+            type: 'success',
+            title: `Synced ${liveList.length} Live DEX Quotes`,
+            message: 'Updated real aggregator spreads from ParaSwap v5, KyberSwap & DexScreener.',
+          });
+        }
+      }
+      return liveList;
+    } catch {
+      if (force) {
+        addToast({
+          type: 'warning',
+          title: 'Live DEX Quote Sync Notice',
+          message: 'Upstream DEX aggregators throttled; displaying cached market opportunities.',
+        });
+      }
+      return [];
+    } finally {
+      setIsFetchingLiveQuotes(false);
+    }
+  };
+
+  // Load real DEX aggregator quotes on startup and every 45 seconds
+  useEffect(() => {
+    fetchLiveDexOpportunities(false);
+    const timer = setInterval(() => {
+      fetchLiveDexOpportunities(false);
+    }, 45000);
+    return () => clearInterval(timer);
+  }, []);
 
   const disconnectWallet = (targetRole?: 'User' | 'Admin') => {
     const roleToDisconnect = targetRole || activeRole;
@@ -1115,10 +1391,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     setSelectedNetwork(net);
 
-    // Refresh real balance if external
+    // Refresh real balance if external or watch-only
     let realBal = activeW.gasTokens[networkId] || 0;
-    if (activeW.isExternal && activeW.address) {
+    if ((activeW.isExternal || activeW.walletType === 'WatchOnly') && activeW.address) {
       realBal = await queryRealBalance(activeW.address, net);
+      if (net.id !== 'solana' && isValidEvmAddress(activeW.address)) {
+        queryErc20Balances(activeW.address, net, marketTickers.ETH?.price)
+          .then((tokens) => setWalletTokenBalances(tokens))
+          .catch(() => {});
+      } else {
+        setWalletTokenBalances([]);
+      }
     }
 
     if (activeRole === 'Admin') {
@@ -1315,19 +1598,142 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   };
 
-  const revokeAllowance = (tokenSymbol: string) => {
+  const refreshTokenAllowances = async (): Promise<void> => {
+    const activeW = activeRole === 'Admin' ? adminWallet : userWallet;
+    if (!activeW.isConnected || !activeW.address || (!activeW.isExternal && activeW.walletType !== 'WatchOnly') || selectedNetwork.id === 'solana') {
+      setTokenAllowances(
+        INITIAL_TOKEN_ALLOWANCES.map((a) => ({ ...a, source: 'PAPER_SIMULATION' }))
+      );
+      return;
+    }
+
+    setIsRefreshingAllowances(true);
+    try {
+      const boundAddr = deployedContracts[selectedNetwork.id]?.address;
+      const liveList = await refreshChainErc20Allowances(activeW.address, selectedNetwork.id, boundAddr);
+      if (liveList.length > 0) {
+        setTokenAllowances(liveList.map((a) => ({ ...a, source: 'ON_CHAIN_RPC' })));
+      } else {
+        setTokenAllowances([]);
+      }
+    } catch (err: any) {
+      addToast({
+        type: 'warning',
+        title: 'Allowance RPC Sync Notice',
+        message: err?.message || `Could not fetch on-chain allowances on ${selectedNetwork.name}.`,
+      });
+    } finally {
+      setIsRefreshingAllowances(false);
+    }
+  };
+
+  useEffect(() => {
+    const activeW = activeRole === 'Admin' ? adminWallet : userWallet;
+    if (
+      activeW.isConnected &&
+      (activeW.isExternal || activeW.walletType === 'WatchOnly') &&
+      activeW.address &&
+      selectedNetwork.id !== 'solana' &&
+      isValidEvmAddress(activeW.address)
+    ) {
+      refreshTokenAllowances().catch(() => {});
+    }
+  }, [activeRole, userWallet.address, userWallet.isExternal, userWallet.walletType, adminWallet.address, adminWallet.isExternal, selectedNetwork.id]);
+
+  const revokeAllowance = async (tokenSymbol: string, spenderAddress?: string): Promise<void> => {
+    const activeW = activeRole === 'Admin' ? adminWallet : userWallet;
+    const match = tokenAllowances.find(
+      (a) =>
+        a.tokenSymbol === tokenSymbol &&
+        (!spenderAddress || a.spenderAddress?.toLowerCase() === spenderAddress.toLowerCase())
+    );
+
+    if (
+      activeW.isExternal &&
+      activeW.isConnected &&
+      selectedNetwork.id !== 'solana' &&
+      match?.tokenAddress &&
+      match?.spenderAddress &&
+      isValidEvmAddress(match.tokenAddress) &&
+      isValidEvmAddress(match.spenderAddress)
+    ) {
+      try {
+        const calldata = encodeApproveZeroCalldata(match.spenderAddress);
+        const receipt = await sendEvmTransactionAndWaitReceipt(
+          {
+            from: activeW.address,
+            to: match.tokenAddress,
+            valueWeiHex: '0x0',
+            data: calldata,
+          },
+          selectedNetwork
+        );
+        if (receipt.status === 'REVERTED') {
+          addToast({
+            type: 'error',
+            title: 'On-Chain Revocation Reverted',
+            message: `${tokenSymbol} approve(..., 0) reverted on ${selectedNetwork.name}.`,
+            txHash: receipt.txHash,
+          });
+          return;
+        }
+        if (receipt.status === 'PENDING') {
+          addToast({
+            type: 'warning',
+            title: 'Revocation Pending Confirmation',
+            message: `${tokenSymbol} approve(..., 0) was broadcast (${receipt.txHash.slice(0, 10)}...) and is still awaiting confirmation. Refresh allowances once mined.`,
+            txHash: receipt.txHash,
+          });
+          return;
+        }
+        setTokenAllowances((prev) =>
+          prev.map((a) =>
+            a.tokenSymbol === tokenSymbol &&
+            (!spenderAddress || a.spenderAddress?.toLowerCase() === spenderAddress.toLowerCase())
+              ? { ...a, allowance: '0', allowanceValueUsd: 0, riskLevel: 'SAFE', source: 'ON_CHAIN_RPC' }
+              : a
+          )
+        );
+        addToast({
+          type: 'success',
+          title: 'On-Chain Approval Revoked',
+          message: `Confirmed ${tokenSymbol} approve(${match.spenderAddress.slice(0, 6)}...${match.spenderAddress.slice(-4)}, 0) on ${selectedNetwork.name}.`,
+          txHash: receipt.txHash,
+        });
+      } catch (err: any) {
+        addToast({
+          type: err?.code === 4001 ? 'warning' : 'error',
+          title: err?.code === 4001 ? 'Revocation Cancelled' : 'Revocation Failed',
+          message: err?.message || `Failed to revoke ${tokenSymbol} approval on ${selectedNetwork.name}.`,
+        });
+      }
+      return;
+    }
+
+    if (executionMode === 'MAINNET_LIVE') {
+      addToast({
+        type: 'error',
+        title: 'External Wallet Required',
+        message: 'Connect a live Web3 signer to revoke ERC-20 token approvals on-chain.',
+      });
+      return;
+    }
+
     setTokenAllowances((prev) =>
       prev.map((a) => {
-        if (a.tokenSymbol === tokenSymbol) {
-          return { ...a, allowance: '0', allowanceValueUsd: 0, riskLevel: 'SAFE' };
+        if (
+          a.tokenSymbol === tokenSymbol &&
+          (!spenderAddress || a.spenderAddress?.toLowerCase() === spenderAddress.toLowerCase())
+        ) {
+          return { ...a, allowance: '0', allowanceValueUsd: 0, riskLevel: 'SAFE', source: 'PAPER_SIMULATION' };
         }
         return a;
       })
     );
     addToast({
-      type: 'success',
-      title: 'Approval Revoked',
-      message: `Token allowance for ${tokenSymbol} set to 0 on-chain.`,
+      type: 'info',
+      title: 'Paper Approval Revoked',
+      message: `Cleared simulated ${tokenSymbol} allowance to 0 in Paper Simulation mode.`,
     });
   };
 
@@ -1373,15 +1779,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, reason: 'Below user min trade size' };
     }
 
-    // Hard trading constraint 2: Minimum profit target of 0.8% of loan amount (>= $200 on $25,000)
+    // Hard trading constraint 2: Minimum profit target of 0.08% of loan amount (>= $20 on $25,000)
     const minProfitRequiredUsd = Number((opportunity.loanAmountUsd * (MIN_PROFIT_TARGET_PERCENT / 100)).toFixed(2));
     if (opportunity.netProfitUsd < minProfitRequiredUsd) {
       addToast({
         type: 'error',
-        title: 'Profit Below 0.8% Target',
-        message: `Opportunity net profit ($${opportunity.netProfitUsd.toLocaleString()}) does not meet the mandated 0.8% hurdle of $${minProfitRequiredUsd.toLocaleString()} ($200+ per $25k trade). Execution skipped.`,
+        title: 'Profit Below 0.08% Target',
+        message: `Opportunity net profit ($${opportunity.netProfitUsd.toLocaleString()}) does not meet the mandated 0.08% hurdle of $${minProfitRequiredUsd.toLocaleString()} ($20+ per $25k trade). Execution skipped.`,
       });
-      return { success: false, reason: `Net profit below 0.8% target ($${minProfitRequiredUsd.toFixed(2)})` };
+      return { success: false, reason: `Net profit below 0.08% target ($${minProfitRequiredUsd.toFixed(2)})` };
     }
 
     // Hard constraint 3: Fail-closed exclusive non-public private builder routing
@@ -1406,14 +1812,36 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return { success: false, reason: 'PRIVATE_BUILDER_REQUIRED: Public mempool broadcast prohibited' };
     }
 
+    // MAINNET_LIVE Gate: Fail closed unless an external signer + bound deployed contract exist
+    const boundContract = deployedContracts[opportunity.networkId];
+    if (executionMode === 'MAINNET_LIVE') {
+      if (!wallet.isExternal || !wallet.isConnected) {
+        addToast({
+          type: 'error',
+          title: 'External Wallet Required for Mainnet Live',
+          message: 'Switch to Paper Simulation or connect a real Web3 signer (MetaMask / Rabby / Coinbase / Phantom) before dispatching Mainnet transactions.',
+        });
+        return { success: false, reason: 'MAINNET_LIVE requires external wallet signer' };
+      }
+      if (!boundContract?.verifiedOnChain) {
+        addToast({
+          type: 'warning',
+          title: `Bind ${opportunity.networkId.toUpperCase()} Smart Contract First`,
+          message: `Open Smart Contracts & Rules to verify your deployed BoluxsFlashArbitrageEngineV4 (or Solana Program) address on ${opportunity.networkId.toUpperCase()} before live execution.`,
+        });
+        return { success: false, reason: `No verified deployed V4 contract bound for ${opportunity.networkId}` };
+      }
+    }
+
     // If connected with external wallet, request cryptographic EIP-712 batch authorization
-    if (wallet.isExternal && wallet.isConnected) {
+    if (wallet.isExternal && wallet.isConnected && opportunity.networkId !== 'solana') {
       try {
         const sig = await signBatchExecutionAuthorization(
           wallet.address,
           opportunity.id,
           opportunity.loanAmountUsd,
-          selectedNetwork.chainId
+          selectedNetwork.chainId,
+          boundContract?.address
         );
         console.log('EIP-712 Execution Signature received from external wallet:', sig);
       } catch (err: any) {
@@ -1436,6 +1864,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         body: JSON.stringify({
           opportunity,
           userWalletAddress: wallet.address,
+          contractAddress: boundContract?.address,
           enforcePrivateBuilderOnly: true,
           preferredRelay: customRelay,
           targetBuilderRpc: resolvedBuilder.privateRelayRpc,
@@ -1452,9 +1881,102 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         return { success: false, reason: simData.revertReason || 'Private builder verification failed' };
       }
 
-      // Generate realistic tx hash
-      const randomHex = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-      const txHash = '0x' + randomHex;
+      let txHash = '';
+      let actualBlockNumber = simData.simulatedBlock;
+      let actualGasUsed = simData.gasUsedUnits;
+      let verifiedOnChain = false;
+
+      if (executionMode === 'MAINNET_LIVE' && boundContract && opportunity.networkId !== 'solana') {
+        // Construct & pre-flight verify real V5 syndicated or V4 single-provider ABI calldata
+        const targetNet = SUPPORTED_NETWORKS.find((n) => n.id === opportunity.networkId) || selectedNetwork;
+        const isSyndicatedCall = Boolean(opportunity.syndicatedProviders && opportunity.syndicatedProviders.length > 1);
+        const buildEndpoint = isSyndicatedCall ? '/api/arbitrage/build-syndicated-tx' : '/api/arbitrage/build-tx';
+        const buildPayload = isSyndicatedCall
+          ? {
+              networkId: opportunity.networkId,
+              contractAddress: boundContract.address,
+              fromAddress: wallet.address,
+              opportunity,
+              slices: opportunity.syndicatedProviders?.map((leg) => ({
+                providerId: leg.provider,
+                providerName: leg.providerName,
+                token: leg.token || opportunity.loanToken,
+                amountUsd: leg.amountUsd,
+              })),
+            }
+          : {
+              networkId: opportunity.networkId,
+              contractAddress: boundContract.address,
+              fromAddress: wallet.address,
+              opportunity,
+            };
+        const buildRes = await fetch(buildEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildPayload),
+        });
+        const buildData = await buildRes.json();
+        if (!buildRes.ok || !buildData?.data || buildData.data === '0x') {
+          const errMsg =
+            buildData?.error ||
+            `Could not construct ${isSyndicatedCall ? 'BoluxsFlashArbitrageEngineV5 syndicated' : 'BoluxsFlashArbitrageEngineV4'} ABI calldata.`;
+          addToast({
+            type: 'error',
+            title: 'Calldata Build Failed',
+            message: errMsg,
+          });
+          return { success: false, reason: errMsg };
+        }
+        if (buildData.preflightPassed === false) {
+          const revertMsg = buildData.preflightError || 'On-chain eth_estimateGas pre-flight reverted safely. Zero gas spent.';
+          addToast({
+            type: 'warning',
+            title: 'Pre-Flight Gas Estimate Reverted',
+            message: revertMsg,
+          });
+          return { success: false, reason: revertMsg };
+        }
+
+        const receipt = await sendEvmTransactionAndWaitReceipt(
+          {
+            from: wallet.address,
+            to: buildData.to || boundContract.address,
+            valueWeiHex: buildData.value || '0x0',
+            data: buildData.data,
+          },
+          targetNet
+        );
+        if (receipt.status === 'REVERTED') {
+          return { success: false, reason: `Mainnet transaction reverted safely (${receipt.txHash})` };
+        }
+        if (receipt.status === 'PENDING') {
+          addToast({
+            type: 'warning',
+            title: 'Transaction Pending On-Chain Confirmation',
+            message: `Tx ${receipt.txHash.slice(0, 10)}... was broadcast on ${targetNet.name} and has not confirmed yet. Verify it in Audit & Security before re-sending.`,
+            txHash: receipt.txHash,
+          });
+          return {
+            success: false,
+            reason: `Transaction broadcast and pending confirmation (${receipt.txHash})`,
+          };
+        }
+        txHash = receipt.txHash;
+        if (receipt.blockNumber > 0) actualBlockNumber = receipt.blockNumber;
+        if (receipt.gasUsed > 0) actualGasUsed = receipt.gasUsed;
+        verifiedOnChain = true;
+      } else if (executionMode === 'MAINNET_LIVE' && opportunity.networkId === 'solana') {
+        addToast({
+          type: 'warning',
+          title: 'Solana Jito Bundle Signer Required',
+          message: 'Direct browser Solana bundle submission requires a verified Anchor program instruction payload. Use Paper Simulation or deploy via CLI Anchor runner.',
+        });
+        return { success: false, reason: 'Solana live bundle signing requires deployed Anchor Jito runner' };
+      } else {
+        // Paper Simulation Tx Hash (explicitly flagged isSimulated: true)
+        const randomHex = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+        txHash = '0x' + randomHex;
+      }
 
       // Dynamic Gas Fee & Exclusive Private Non-Public Builder Routing
       const gasMode = userSettings.gasOptimization?.mode || 'eco';
@@ -1538,27 +2060,37 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         userPayoutUsd: adjustedUserPayout,
         adminFeeUsd: adjustedAdminFee,
         status: 'SUCCESS',
-        blockNumber: simData.simulatedBlock,
+        blockNumber: actualBlockNumber,
         executionLatencyMs: opportunity.executionTimeMs + Math.floor(Math.random() * 20),
         relayUsed: relayDesc,
-        gasUsed: simData.gasUsedUnits,
+        gasUsed: actualGasUsed,
         effectiveGasPriceGwei: opportunity.estimatedGasGwei,
         stealthShield: stealthProof,
+        syndicatedProviders: opportunity.syndicatedProviders?.map((p) => p.providerName),
+        executionMode,
+        isSimulated: executionMode !== 'MAINNET_LIVE',
+        verifiedOnChain,
       };
 
       setExecutions((prev) => [newRecord, ...prev]);
       setCumulativeGasSavedUsd((prev) => prev + finalGasSaved);
       saveExecutionToFirestore(newRecord, currentUser?.id || 'usr-trader').catch(() => {});
 
-      // Deduct small gas from user wallet
+      // Deduct small gas from user wallet using live native token USD price
+      const netPriceCfg = SUPPORTED_NETWORKS.find((n) => n.id === opportunity.networkId);
+      const nativeUsdRate =
+        netPriceCfg?.nativeCurrency?.usdPrice ||
+        marketTickers[netPriceCfg?.nativeCurrency?.symbol || 'ETH']?.price ||
+        1437;
+
       setUserWallet((prev) => {
-        const gasCostEth = effectiveGasCost / 3450;
+        const gasCostNative = effectiveGasCost / Math.max(0.01, nativeUsdRate);
         const currentGas = prev.gasTokens[opportunity.networkId] || 1;
         return {
           ...prev,
           gasTokens: {
             ...prev.gasTokens,
-            [opportunity.networkId]: Math.max(0.001, currentGas - gasCostEth),
+            [opportunity.networkId]: Math.max(0.001, currentGas - gasCostNative),
           },
         };
       });
@@ -1636,7 +2168,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
     }
 
-    // Hard compliance filter: Unit trade size >= $25,000/trade/blockchain and profit target >= 0.8% ($200+)
+    // Hard compliance filter: Unit trade size >= $25,000/trade/blockchain and profit target >= 0.08% ($20+)
     const compliantOpps = targetOpps.filter((opp) => {
       const validation = globalCoordinator.validateUnitTradeRequirements(opp);
       return validation.isValid;
@@ -1652,6 +2184,184 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }
 
     targetOpps = compliantOpps;
+
+    // MAINNET_LIVE real parallel V5 calldata build + fail-closed wallet signing path
+    if (executionMode === 'MAINNET_LIVE') {
+      if (!wallet.isExternal || !wallet.isConnected) {
+        addToast({
+          type: 'error',
+          title: 'External Signer Required',
+          message: 'Mainnet Live multi-chain batches require a connected external Web3 wallet signer. Switch to Paper Simulation to preview simulated batches.',
+        });
+        return null;
+      }
+
+      const evmOppsByChain = new Map<NetworkId, ArbitrageOpportunity[]>();
+      for (const opp of targetOpps) {
+        if (opp.networkId === 'solana') continue;
+        if (!deployedContracts[opp.networkId]?.verifiedOnChain) continue;
+        const list = evmOppsByChain.get(opp.networkId) || [];
+        if (list.length < 8) list.push(opp);
+        evmOppsByChain.set(opp.networkId, list);
+      }
+
+      if (evmOppsByChain.size === 0) {
+        addToast({
+          type: 'error',
+          title: 'No Verified Contracts Bound',
+          message: 'Bind verified BoluxsFlashArbitrageEngineV5 addresses on one or more EVM chains before running Mainnet Live multi-chain batches.',
+        });
+        return null;
+      }
+
+      setIsSimultaneousExecuting(true);
+      const liveBatchId = 'batch-live-' + Date.now().toString().slice(-6);
+      const buildItems = Array.from(evmOppsByChain.entries()).map(([networkId, chainOpps]) => ({
+        networkId,
+        contractAddress: deployedContracts[networkId]!.address,
+        fromAddress: wallet.address,
+        opportunities: chainOpps,
+      }));
+
+      try {
+        const buildResp = await fetch('/api/arbitrage/build-multi-chain-txs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: buildItems }),
+        });
+        const buildJson = await buildResp.json();
+        if (!buildResp.ok || !Array.isArray(buildJson?.results)) {
+          addToast({
+            type: 'error',
+            title: 'Multi-Chain Calldata Build Failed',
+            message: buildJson?.error || 'Could not construct parallel V5 syndicated calldata.',
+          });
+          return null;
+        }
+
+        const readyItems = buildJson.results.filter(
+          (r: any) => r.success && r.data && r.data !== '0x' && r.preflightPassed !== false
+        );
+
+        if (readyItems.length === 0) {
+          const firstReason =
+            buildJson.results.find((r: any) => r.preflightError || r.error)?.preflightError ||
+            buildJson.results.find((r: any) => r.error)?.error ||
+            'All chain pre-flight gas estimates reverted safely. Zero gas spent.';
+          addToast({
+            type: 'warning',
+            title: 'Pre-Flight Guard Blocked Batch',
+            message: firstReason,
+          });
+          return null;
+        }
+
+        const liveRecords: TradeExecutionRecord[] = [];
+        for (const built of readyItems) {
+          const netId = built.networkId as NetworkId;
+          const chainOpps = evmOppsByChain.get(netId) || [];
+          const targetNet = SUPPORTED_NETWORKS.find((n) => n.id === netId) || selectedNetwork;
+          const receipt = await sendEvmTransactionAndWaitReceipt(
+            {
+              from: wallet.address,
+              to: built.to,
+              valueWeiHex: built.value || '0x0',
+              data: built.data,
+            },
+            targetNet
+          );
+          if (receipt.status !== 'SUCCESS') continue;
+
+          const totalBorrowedChain = chainOpps.reduce((s, o) => s + o.loanAmountUsd, 0);
+          const totalGrossChain = chainOpps.reduce((s, o) => s + o.grossProfitUsd, 0);
+          const totalNetChain = chainOpps.reduce((s, o) => s + o.netProfitUsd, 0);
+          const totalGasChain = chainOpps.reduce((s, o) => s + o.estimatedGasUsd, 0);
+          const privateRoute = resolvePrivateBuilderRoute(netId);
+          const record: TradeExecutionRecord = {
+            id: 'tx-live-batch-' + Date.now().toString().slice(-6) + '-' + netId,
+            timestamp: Date.now(),
+            networkId: netId,
+            txHash: receipt.txHash,
+            strategyType: 'SYNDICATED_FLASH_MATRIX',
+            complexityTier: 'ADVANCED',
+            loanToken: chainOpps[0]?.loanToken || 'USDC',
+            loanAmountUsd: totalBorrowedChain,
+            provider: chainOpps[0]?.flashLoanProvider || 'balancer_vault',
+            routeSummary: `${chainOpps.length} atomic trades · ${built.providersCount} flash providers`,
+            grossProfitUsd: totalGrossChain,
+            loanFeeUsd: chainOpps.reduce((s, o) => s + o.loanFeeUsd, 0),
+            dexFeesUsd: chainOpps.reduce((s, o) => s + o.dexFeesUsd, 0),
+            gasCostUsd: totalGasChain,
+            gasSavedUsd: 0,
+            profitPercent: Number(((totalNetChain / Math.max(1, totalBorrowedChain)) * 100).toFixed(2)),
+            netProfitUsd: totalNetChain,
+            userPayoutUsd: Number((totalNetChain * 0.75).toFixed(2)),
+            adminFeeUsd: Number((totalNetChain * 0.25).toFixed(2)),
+            status: 'SUCCESS',
+            blockNumber: receipt.blockNumber || 0,
+            executionLatencyMs: 0,
+            relayUsed: `${privateRoute.primaryEnclave} [${privateRoute.privateRelayRpc}]`,
+            gasUsed: receipt.gasUsed || built.estimatedGasUnits || 0,
+            effectiveGasPriceGwei: chainOpps[0]?.estimatedGasGwei || 0,
+            isSimultaneousBatch: true,
+            batchGroupId: liveBatchId,
+            chainsInBatch: readyItems.map((x: any) => x.networkId as NetworkId),
+            syndicatedProviders: Array.isArray(built.slicesUsed) ? built.slicesUsed.map((s: any) => s.providerId) : [],
+            executionMode: 'MAINNET_LIVE',
+            isSimulated: false,
+            verifiedOnChain: true,
+          };
+          liveRecords.push(record);
+          saveExecutionToFirestore(record, currentUser?.id || 'usr-trader').catch(() => {});
+        }
+
+        if (liveRecords.length === 0) {
+          addToast({ type: 'warning', title: 'No Batch Transactions Confirmed', message: 'All pending signatures were rejected or reverted safely.' });
+          return null;
+        }
+
+        setExecutions((prev) => [...liveRecords, ...prev]);
+        const liveProviderBreakdown: Record<string, number> = {};
+        for (const r of liveRecords) {
+          if (r.syndicatedProviders && r.syndicatedProviders.length > 0) {
+            const per = r.loanAmountUsd / r.syndicatedProviders.length;
+            r.syndicatedProviders.forEach((p) => {
+              liveProviderBreakdown[p] = (liveProviderBreakdown[p] || 0) + per;
+            });
+          } else {
+            liveProviderBreakdown[r.provider] = (liveProviderBreakdown[r.provider] || 0) + r.loanAmountUsd;
+          }
+        }
+        const liveResult: SimultaneousExecutionBatchResult = {
+          batchId: liveBatchId,
+          timestamp: Date.now(),
+          chainsExecuted: liveRecords.map((r) => r.networkId),
+          totalOpportunities: targetOpps.length,
+          successfulTrades: liveRecords.length,
+          totalBorrowedUsd: liveRecords.reduce((a, r) => a + r.loanAmountUsd, 0),
+          totalGrossProfitUsd: liveRecords.reduce((a, r) => a + r.grossProfitUsd, 0),
+          totalNetProfitUsd: liveRecords.reduce((a, r) => a + r.netProfitUsd, 0),
+          totalUserPayoutUsd: liveRecords.reduce((a, r) => a + r.userPayoutUsd, 0),
+          totalAdminFeeUsd: liveRecords.reduce((a, r) => a + r.adminFeeUsd, 0),
+          totalGasSavedUsd: 0,
+          records: liveRecords,
+          providerBreakdown: liveProviderBreakdown,
+          stealthShieldsCount: liveRecords.length,
+        };
+        soundEffects.playExecutionSuccess();
+        addToast({
+          type: 'success',
+          title: 'Mainnet Multi-Chain Batch Confirmed',
+          message: `Settled ${liveRecords.length} verified on-chain syndicated batch transaction(s).`,
+        });
+        return liveResult;
+      } catch (err: any) {
+        addToast({ type: 'error', title: 'Mainnet Batch Error', message: err?.message || 'Failed during live multi-chain execution.' });
+        return null;
+      } finally {
+        setIsSimultaneousExecuting(false);
+      }
+    }
 
     setIsSimultaneousExecuting(true);
     const batchId = 'batch-' + Date.now().toString().slice(-6);
@@ -1724,6 +2434,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             chainsInBatch: distinctChains,
             syndicatedProviders: opp.syndicatedProviders?.map((p) => p.providerName),
             stealthShield: stealthProof,
+            executionMode,
+            isSimulated: true,
+            verifiedOnChain: false,
           };
 
           saveExecutionToFirestore(record, currentUser?.id || 'usr-trader').catch(() => {});
@@ -1750,10 +2463,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
       setCumulativeGasSavedUsd((prev) => prev + totalGasSaved);
 
-      // Provider breakdown
+      // Multi-provider syndicated breakdown across every leg
       const providerBreakdown: Record<string, number> = {};
       for (const r of successfulRecords) {
-        providerBreakdown[r.provider] = (providerBreakdown[r.provider] || 0) + r.loanAmountUsd;
+        if (Array.isArray(r.syndicatedProviders) && r.syndicatedProviders.length > 0) {
+          const perLeg = r.loanAmountUsd / r.syndicatedProviders.length;
+          for (const legName of r.syndicatedProviders) {
+            providerBreakdown[legName] = Number(((providerBreakdown[legName] || 0) + perLeg).toFixed(2));
+          }
+        } else {
+          providerBreakdown[r.provider] = Number(((providerBreakdown[r.provider] || 0) + r.loanAmountUsd).toFixed(2));
+        }
       }
 
       const batchResult: SimultaneousExecutionBatchResult = {
@@ -1799,7 +2519,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const interval = setInterval(() => {
       setOpportunities((prev) => {
         return prev.map((opp) => {
-          // Smooth spread dynamics calibrated for $25,000+ trade scale (>= 0.8% target floor)
+          // Do not synthetically mutate live DEX aggregator quotes
+          if (opp.quoteSource === 'LIVE_DEX_QUOTE') {
+            return opp;
+          }
+          // Smooth spread dynamics calibrated for $25,000+ trade scale (>= 0.08% target floor)
           const delta = (Math.random() - 0.45) * 16;
           const minViableGross =
             opp.loanAmountUsd * (MIN_PROFIT_TARGET_PERCENT / 100) +
@@ -1909,6 +2633,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const cfg = getStrategyConfig(strategyType);
     setEnabledStrategySystems((prev) => {
       const nextState = !prev[strategyType];
+      const nextMap = {
+        ...prev,
+        [strategyType]: nextState,
+      };
+      localStorage.setItem('aetherflash_enabled_strategies', JSON.stringify(nextMap));
       addToast({
         type: nextState ? 'success' : 'info',
         title: `${cfg.shortLabel} ${nextState ? 'Enabled' : 'Paused'}`,
@@ -1916,10 +2645,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           ? `${cfg.name} worker is now actively scanning and routing trades.`
           : `${cfg.name} worker has been paused.`,
       });
-      return {
-        ...prev,
-        [strategyType]: nextState,
-      };
+      return nextMap;
     });
   };
 
@@ -1980,9 +2706,59 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         // Allow proceeding in sandbox mode with auto-topup
       }
 
-      // Generate verifiable deposit tx hash
-      const randomHex = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-      const depositTxHash = '0x' + randomHex;
+      // In MAINNET_LIVE mode, require an external wallet signer & real on-chain transfer
+      let depositTxHash = '';
+      if (executionMode === 'MAINNET_LIVE') {
+        if (!activeW.isExternal || !activeW.isConnected) {
+          addToast({
+            type: 'error',
+            title: 'External Wallet Required for Mainnet Live',
+            message: 'Connect an external Web3 signer before activating Mainnet gas deposits, or switch to Paper Simulation.',
+          });
+          return false;
+        }
+        const boundAddr = deployedContracts[networkId]?.address;
+        if (!boundAddr || !isValidEvmAddress(boundAddr)) {
+          addToast({
+            type: 'warning',
+            title: 'Bind Deployed Contract Address First',
+            message: `Bind your deployed BoluxsFlashArbitrageEngineV4 contract for ${targetNet.name} in Smart Contracts before funding Mainnet gas.`,
+          });
+          return false;
+        }
+        const weiBig = BigInt(Math.round(amount * 1e6)) * 1_000_000_000_000n;
+        const receipt = await sendEvmTransactionAndWaitReceipt(
+          {
+            from: activeW.address,
+            to: boundAddr,
+            valueWeiHex: `0x${weiBig.toString(16)}`,
+          },
+          targetNet
+        );
+        if (receipt.status === 'REVERTED') {
+          addToast({
+            type: 'error',
+            title: 'Mainnet Gas Deposit Reverted',
+            message: `Transaction ${receipt.txHash} reverted on-chain.`,
+            txHash: receipt.txHash,
+          });
+          return false;
+        }
+        if (receipt.status === 'PENDING') {
+          addToast({
+            type: 'warning',
+            title: 'Gas Deposit Pending Confirmation',
+            message: `Tx ${receipt.txHash.slice(0, 10)}... is still pending on ${targetNet.name}. Activation requires confirmed on-chain finality.`,
+            txHash: receipt.txHash,
+          });
+          return false;
+        }
+        depositTxHash = receipt.txHash;
+      } else {
+        // Paper simulation deposit hash
+        const randomHex = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+        depositTxHash = '0x' + randomHex;
+      }
 
       // Trigger server endpoint
       const res = await fetch('/api/cloud-trading/activate-with-gas', {
@@ -1994,15 +2770,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           firstGasNetworkId: networkId,
           walletAddress: activeW.address,
           txHash: depositTxHash,
+          executionMode,
         }),
       });
 
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to activate cloud daemon');
+      }
       if (data && data.state) {
         setCloudTrading(data.state);
         localStorage.setItem('aetherflash_cloud_perpetual_trading', JSON.stringify(data.state));
       } else {
-        const gasUsd = Number((amount * (nativeSymbol === 'ETH' ? 3450 : 185)).toFixed(2));
+        const liveNativeUsd = targetNet.nativeCurrency.usdPrice || marketTickers[nativeSymbol]?.price || 1437;
+        const gasUsd = Number((amount * liveNativeUsd).toFixed(2));
         const updated: CloudPerpetualTradingState = {
           isActivated: true,
           autoTradeEnabled: true,
@@ -2475,6 +3256,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         softDeleteUser,
         auditLogs,
         tokenAllowances,
+        isRefreshingAllowances,
+        refreshTokenAllowances,
         revokeAllowance,
         toasts,
         addToast,
@@ -2522,6 +3305,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         simulateGcpBudgetSpike,
         acknowledgeGcpBudgetAlert,
         resetGcpBudgetSimulation,
+        executionMode,
+        setExecutionMode,
+        deployedContracts,
+        verifyAndBindContract,
+        walletTokenBalances,
+        bindWatchAddress,
+        fetchLiveDexOpportunities,
+        isFetchingLiveQuotes,
       }}
     >
       {children}

@@ -72,6 +72,8 @@ export const Navbar: React.FC = () => {
     users,
     toggleAutoTrade,
     setIsAutoTradeModalOpen,
+    executionMode,
+    setExecutionMode,
   } = useApp();
 
   const [networkDropdownOpen, setNetworkDropdownOpen] = useState(false);
@@ -122,7 +124,7 @@ export const Navbar: React.FC = () => {
               id="brand-logo-btn"
               onClick={() => setActivePage('landing')}
               className="flex items-center gap-2.5 cursor-pointer group shrink-0"
-              title="Boluxs Quantum AI Nig Ltd • Virtual But Real • +2347031252994"
+              title="Boluxs Quantum AI Nig Ltd • Flash Arbitrage Protocol • On-Chain Execution Suite"
             >
               <TigerLogo size="sm" />
               <div className="text-left font-mono">
@@ -131,10 +133,10 @@ export const Navbar: React.FC = () => {
                     BOLUXS QUANTUM AI NIG LTD
                   </span>
                 </div>
-                <div className="text-[9px] text-[#fbbf24] font-bold tracking-wider uppercase flex items-center gap-1">
-                  <span>Virtual But Real</span>
+                <div className="text-[9px] text-[#38bdf8] font-bold tracking-wider uppercase flex items-center gap-1">
+                  <span>FLASH ARBITRAGE PROTOCOL</span>
                   <span className="text-[#38bdf8]/60 hidden md:inline">•</span>
-                  <span className="text-[#34d399] hidden md:inline">+2347031252994</span>
+                  <span className="text-[#34d399] hidden md:inline">ON-CHAIN EXECUTION SUITE</span>
                 </div>
               </div>
             </button>
@@ -181,6 +183,54 @@ export const Navbar: React.FC = () => {
                 <span>CLOUD: {cloudTrading.activeSimultaneousChains?.length || 8} CHAINS ACTIVE</span>
               </button>
             )}
+
+            {/* Execution Mode Toggle (MAINNET LIVE vs PAPER SIM) */}
+            <button
+              id="navbar-execution-mode-btn"
+              onClick={() => {
+                const nextMode = executionMode === 'MAINNET_LIVE' ? 'PAPER_SIMULATION' : 'MAINNET_LIVE';
+                setExecutionMode(nextMode);
+                if (nextMode === 'MAINNET_LIVE') {
+                  if (!wallet.isConnected || !wallet.isExternal) {
+                    addToast({
+                      type: 'warning',
+                      title: 'MAINNET LIVE Mode Active — Signer Required',
+                      message:
+                        'Connect an external Web3 or Phantom wallet and bind a verified on-chain contract before executing live transactions.',
+                    });
+                  } else {
+                    addToast({
+                      type: 'info',
+                      title: 'Switched to MAINNET LIVE Mode',
+                      message: 'Trades will require real external wallet signatures against verified deployed contracts.',
+                    });
+                  }
+                } else {
+                  addToast({
+                    type: 'info',
+                    title: 'Switched to PAPER SIM Mode',
+                    message: 'Executions run in zero-risk paper simulation without broadcasting on-chain.',
+                  });
+                }
+              }}
+              title={
+                executionMode === 'MAINNET_LIVE'
+                  ? 'MAINNET LIVE: Dispatches real signed transactions to bound on-chain contracts. Click to switch to Paper Simulation.'
+                  : 'PAPER SIM: Safe strategy simulation mode. Click to switch to Mainnet Live execution.'
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-mono font-bold border transition-all cursor-pointer shrink-0 ${
+                executionMode === 'MAINNET_LIVE'
+                  ? 'bg-[#dc2626]/20 border-[#ef4444] text-[#fca5a5] shadow-[0_0_12px_rgba(239,68,68,0.3)]'
+                  : 'bg-[#0284c7]/20 border-[#38bdf8]/50 text-[#38bdf8]'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  executionMode === 'MAINNET_LIVE' ? 'bg-[#ef4444] animate-ping' : 'bg-[#38bdf8]'
+                }`}
+              />
+              <span>{executionMode === 'MAINNET_LIVE' ? 'MAINNET LIVE' : 'PAPER SIM'}</span>
+            </button>
 
             {/* Zero-Touch Autonomous Auto Trade Button */}
             <button
@@ -498,7 +548,13 @@ export const Navbar: React.FC = () => {
                           </span>
                         </div>
                         <span className="text-[9px] bg-[#059669]/10 text-[#047857] border border-[#059669]/30 px-1.5 py-0.5 rounded-[2px] font-semibold">
-                          {userWallet.isExternal ? 'Real External EOA' : 'Sandbox Account'}
+                          {userWallet.isExternal
+                            ? userWallet.walletType === 'PhantomSolana'
+                              ? 'Solana Signer'
+                              : 'External EOA Signer'
+                            : userWallet.walletType === 'WatchOnly'
+                            ? 'Watch-Only (Read-Only RPC)'
+                            : 'Paper Wallet'}
                         </span>
                       </div>
 
@@ -618,7 +674,11 @@ export const Navbar: React.FC = () => {
                           </span>
                         </div>
                         <span className="text-[9px] bg-[#d97706]/10 text-[#b45309] border border-[#d97706]/30 px-1.5 py-0.5 rounded-[2px] font-semibold">
-                          {adminWallet.isExternal ? 'External Admin Key' : 'Gnosis Safe 3/5'}
+                          {adminWallet.isExternal
+                            ? 'External Admin Key'
+                            : adminWallet.walletType === 'WatchOnly'
+                            ? 'Watch-Only (Read-Only RPC)'
+                            : 'Gnosis Safe Multisig'}
                         </span>
                       </div>
 

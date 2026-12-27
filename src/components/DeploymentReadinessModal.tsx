@@ -162,7 +162,7 @@ ${checkLines}
 
 [PROTOCOL ACCOUNTING INVARIANT]
 - Unit Trade Floor: $25,000 USD / trade / blockchain
-- Minimum Net Spread Target: >= 0.80% (80 bps)
+- Minimum Net Spread Target: >= 0.08% (8 bps)
 - User Direct Payout: 75.00% (No tx.origin; explicit verified beneficiary)
 - Protocol Infrastructure Fee: 25.00%
 ================================================================================`;

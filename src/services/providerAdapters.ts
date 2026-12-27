@@ -118,7 +118,7 @@ export const FLASH_LOAN_PROVIDER_ADAPTERS: Record<FlashLoanProviderId, FlashLoan
 
 /**
  * Multi-Provider Flash Loan Router & Sizing Planner
- * Enforces the $25,000 per-trade/blockchain floor and 0.8% ($200+) profit target.
+ * Enforces the $25,000 per-trade/blockchain floor and 0.08% ($20+) profit target.
  * Combines zero-fee and low-fee providers where compatible, tracking each provider loan separately.
  */
 export class ProviderAdaptersManager {
@@ -137,7 +137,7 @@ export class ProviderAdaptersManager {
    * Enforces:
    * 1. Total borrowed >= $25,000 per trade/blockchain (rounds up to meet floor if needed).
    * 2. Separately tracks each provider loan leg, fee, and repayment rules.
-   * 3. Calculates expected net profit and verifies compliance with 0.8% ($200 on $25k).
+   * 3. Calculates expected net profit and verifies compliance with 0.08% ($20 on $25k).
    */
   public planUnitTradeBorrow(
     requestedBorrowUsd: number,

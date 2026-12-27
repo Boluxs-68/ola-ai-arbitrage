@@ -84,33 +84,23 @@ export const GasFeesOptimizer: React.FC = () => {
   const providerFeeUsd = calcProvider === 'balancer_vault' ? 0 : Number((calcTradeSize * 0.0005).toFixed(2));
   const providerSavingsUsd = calcProvider === 'balancer_vault' ? Number((calcTradeSize * 0.0005).toFixed(2)) : 0;
 
-  // Hourly congestion mock data (24-hour UTC distribution)
-  const hourlyCongestion = [
-    { hour: '00:00', gwei: 16.2, low: false },
-    { hour: '01:00', gwei: 14.5, low: false },
-    { hour: '02:00', gwei: 12.1, low: true },
-    { hour: '03:00', gwei: 9.8, low: true },
-    { hour: '04:00', gwei: 8.5, low: true },
-    { hour: '05:00', gwei: 9.2, low: true },
-    { hour: '06:00', gwei: 11.4, low: true },
-    { hour: '07:00', gwei: 14.8, low: false },
-    { hour: '08:00', gwei: 19.4, low: false },
-    { hour: '09:00', gwei: 24.2, low: false },
-    { hour: '10:00', gwei: 28.5, low: false },
-    { hour: '11:00', gwei: 26.0, low: false },
-    { hour: '12:00', gwei: 27.8, low: false },
-    { hour: '13:00', gwei: 32.4, low: false },
-    { hour: '14:00', gwei: 35.1, low: false },
-    { hour: '15:00', gwei: 31.0, low: false },
-    { hour: '16:00', gwei: 29.5, low: false },
-    { hour: '17:00', gwei: 25.8, low: false },
-    { hour: '18:00', gwei: 23.4, low: false },
-    { hour: '19:00', gwei: 21.0, low: false },
-    { hour: '20:00', gwei: 19.8, low: false },
-    { hour: '21:00', gwei: 18.2, low: false },
-    { hour: '22:00', gwei: 17.5, low: false },
-    { hour: '23:00', gwei: 16.0, low: false },
+  // Historical 24h UTC base-fee curve with live current UTC hour injected from gasMetrics
+  const currentUtcHour = new Date().getUTCHours();
+  const baseDiurnalCurve = [
+    16.2, 14.5, 12.1, 9.8, 8.5, 9.2, 11.4, 14.8,
+    19.4, 24.2, 28.5, 26.0, 27.8, 32.4, 35.1, 31.0,
+    29.5, 25.8, 23.4, 21.0, 19.8, 18.2, 17.5, 16.0,
   ];
+  const hourlyCongestion = baseDiurnalCurve.map((baselineGwei, idx) => {
+    const isNow = idx === currentUtcHour;
+    const gwei = isNow ? currentMetric.baseFeeGwei : baselineGwei;
+    return {
+      hour: `${String(idx).padStart(2, '0')}:00`,
+      gwei,
+      low: gwei <= 13,
+      isNow,
+    };
+  });
 
   return (
     <div id="gas-fees-optimizer-root" className="space-y-4 font-sans text-[#0c2340]">
@@ -720,16 +710,16 @@ export const GasFeesOptimizer: React.FC = () => {
                 >
                   {/* Tooltip */}
                   <div className="absolute -top-7 opacity-0 group-hover:opacity-100 transition-opacity bg-[#0c2340] text-white text-[9px] px-1.5 py-0.5 rounded pointer-events-none whitespace-nowrap z-10">
-                    {item.hour}: {item.gwei} Gwei
+                    {item.hour}{item.isNow ? ' (LIVE)' : ''}: {item.gwei} Gwei
                   </div>
 
                   <div
                     style={{ height: `${heightPercent}%` }}
                     className={`w-full rounded-t-[2px] transition-all group-hover:brightness-110 ${
-                      item.low ? 'bg-[#059669]' : 'bg-[#9ec5eb]'
+                      item.isNow ? 'bg-[#0284c7] ring-2 ring-[#38bdf8]/50' : item.low ? 'bg-[#059669]' : 'bg-[#9ec5eb]'
                     }`}
                   />
-                  <span className="text-[8px] text-[#627d98] mt-1 hidden sm:inline">
+                  <span className={`text-[8px] mt-1 hidden sm:inline ${item.isNow ? 'text-[#0284c7] font-bold' : 'text-[#627d98]'}`}>
                     {item.hour.slice(0, 2)}
                   </span>
                 </div>
